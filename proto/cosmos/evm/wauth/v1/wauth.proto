@@ -1,0 +1,100 @@
+syntax = "proto3";
+
+package cosmos.evm.wauth.v1;
+
+import "amino/amino.proto";
+import "cosmos_proto/cosmos.proto";
+import "gogoproto/gogo.proto";
+import "google/protobuf/timestamp.proto";
+import "cosmos/base/v1beta1/coin.proto";
+
+option go_package                      = "github.com/cosmos/evm/x/wauth/types";
+option (gogoproto.goproto_getters_all) = false;
+
+// Params defines the parameters for the wauth module.
+message Params {
+  option (amino.name)                 = "cosmos-sdk/x/wauth/Params";
+  option (gogoproto.goproto_stringer) = false;
+
+  // max_valid_window is the maximum allowed duration between valid_after and
+  // valid_before in an Authorization. Prevents authorizations with arbitrarily
+  // long validity windows. Defaults to 3600s (1 hour).
+  int64 max_valid_window_seconds = 1;
+
+  // nonce_prune_grace_period_seconds is added on top of valid_before when
+  // deciding whether a consumed NonceRecord can be pruned from state.
+  // Prevents premature pruning due to clock skew. Defaults to 600s (10 min).
+  int64 nonce_prune_grace_period_seconds = 2;
+
+  // enabled_denoms is an optional allowlist of coin denoms that may be
+  // transferred via this module. Empty list means all denoms are permitted.
+  repeated string enabled_denoms = 3;
+}
+
+// Authorization is the canonical signed payload that a sender constructs
+// off-chain and hands to a facilitator (relayer). It is never submitted
+// directly to the chain — only referenced inside Msg types.
+//
+// The sender signs sha256(proto_encode(AuthorizationBody)) with their
+// private key. The chain_id field prevents cross-chain replay.
+message Authorization {
+  option (amino.name)                 = "cosmos/evm/x/wauth/Authorization";
+  option (gogoproto.goproto_stringer) = false;
+
+  // from is the bech32 address of the sender (authorizer).
+  string from = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // to is the bech32 address of the recipient.
+  string to = 2 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // coins is the set of tokens to be transferred.
+  repeated cosmos.base.v1beta1.Coin coins = 3 [
+    (gogoproto.nullable)     = false,
+    (gogoproto.castrepeated) = "github.com/cosmos/cosmos-sdk/types.Coins",
+    (amino.dont_omitempty)   = true
+  ];
+
+  // nonce is a 32-byte random value chosen by the sender. It is used as the
+  // replay-protection key in the module's KVStore. Each nonce may only be
+  // consumed once per sender address.
+  bytes nonce = 4;
+
+  // valid_after is the earliest block time at which this authorization may be
+  // submitted. Zero value means no lower bound.
+  google.protobuf.Timestamp valid_after = 5 [(gogoproto.nullable) = false, (gogoproto.stdtime) = true];
+
+  // valid_before is the deadline after which this authorization is expired and
+  // must be rejected. Required and must be after valid_after.
+  google.protobuf.Timestamp valid_before = 6 [(gogoproto.nullable) = false, (gogoproto.stdtime) = true];
+
+  // chain_id prevents this authorization from being replayed on a different
+  // chain that shares the same key material.
+  string chain_id = 7;
+
+  // memo is an optional human-readable note. Not part of the signed digest
+  // — included here for UX tooling only.
+  string memo = 8;
+}
+
+// NonceRecord is persisted in the module's KVStore for every consumed nonce.
+// Key: nonce_store_key(from_address, nonce)
+// Value: this message (encoded).
+//
+// Records are eligible for pruning once
+//   block_time > valid_before + nonce_prune_grace_period_seconds
+message NonceRecord {
+  option (gogoproto.goproto_stringer) = false;
+
+  // from is the sender address that originally signed the Authorization.
+  string from = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // nonce is the 32-byte random value from the consumed Authorization.
+  bytes nonce = 2;
+
+  // consumed_at is the block time at which the nonce was marked used.
+  google.protobuf.Timestamp consumed_at = 3 [(gogoproto.nullable) = false, (gogoproto.stdtime) = true];
+
+  // prune_after is the earliest time at which this record may be safely
+  // removed from state (valid_before + nonce_prune_grace_period_seconds).
+  google.protobuf.Timestamp prune_after = 4 [(gogoproto.nullable) = false, (gogoproto.stdtime) = true];
+}

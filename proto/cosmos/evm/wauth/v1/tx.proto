@@ -1,0 +1,159 @@
+syntax = "proto3";
+
+package cosmos.evm.wauth.v1;
+
+import "amino/amino.proto";
+import "cosmos/msg/v1/msg.proto";
+import "cosmos_proto/cosmos.proto";
+import "gogoproto/gogo.proto";
+import "cosmos/evm/wauth/v1/wauth.proto";
+
+option go_package                      = "github.com/cosmos/evm/x/wauth/types";
+option (gogoproto.goproto_getters_all) = false;
+
+// Msg defines the wauth module's transaction service.
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  // TransferWithAuthorization allows any facilitator to execute a token
+  // transfer on behalf of a sender who signed an Authorization off-chain.
+  // The facilitator pays gas. The sender's account sequence is not touched.
+  // Multiple Msgs of this type may be packed into a single sdk.Tx to amortize
+  // the facilitator's sequence increment across many authorizations.
+  rpc TransferWithAuthorization(MsgTransferWithAuthorization) returns (MsgTransferWithAuthorizationResponse);
+
+  // ReceiveWithAuthorization is a pull variant: the *recipient* submits the
+  // transaction, proving they have the signed authorization from the sender.
+  // The tx signer (and gas payer) must equal authorization.to.
+  // Prevents front-running by third parties on explicit delivery.
+  rpc ReceiveWithAuthorization(MsgReceiveWithAuthorization) returns (MsgReceiveWithAuthorizationResponse);
+
+  // CancelAuthorization lets a sender invalidate a previously signed
+  // Authorization before it is used, by marking its nonce as consumed without
+  // executing a transfer. Sender must sign this transaction.
+  rpc CancelAuthorization(MsgCancelAuthorization) returns (MsgCancelAuthorizationResponse);
+
+  // UpdateParams is a governance-gated message to update the module parameters.
+  // authority must be the governance module account address.
+  rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
+}
+
+// ─── MsgTransferWithAuthorization ────────────────────────────────────────────
+
+// MsgTransferWithAuthorization is submitted by a facilitator (relayer) to
+// execute a transfer on behalf of a sender who signed an Authorization
+// off-chain. The facilitator does not need any relationship with the sender
+// beyond possessing the signed payload and covering gas.
+//
+// Validation order in MsgServer:
+//   1. Decode and validate authorization fields (non-zero coins, addresses).
+//   2. Check block_time in [valid_after, valid_before].
+//   3. Check nonce not already in KVStore (replay protection).
+//   4. Verify signature over sha256(proto_encode(authorization)).
+//   5. Call bank.SendCoins(from, to, coins).
+//   6. Write nonce to KVStore, emit EventAuthorizationUsed.
+message MsgTransferWithAuthorization {
+  option (cosmos.msg.v1.signer) = "facilitator";
+  option (amino.name)           = "cosmos/evm/MsgTransferWithAuthorization";
+
+  // facilitator is the address submitting and paying gas for this transaction.
+  // It has no privilege over the transferred funds beyond submission.
+  string facilitator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // authorization is the off-chain signed payload from the sender.
+  Authorization authorization = 2 [(gogoproto.nullable) = false];
+
+  // signature is the sender's secp256k1 signature (64 bytes, compact R||S) over
+  // sha256(proto_encode(authorization)).
+  bytes signature = 3;
+}
+
+message MsgTransferWithAuthorizationResponse {
+  // from echoes the sender address for client convenience.
+  string from = 1;
+
+  // to echoes the recipient address.
+  string to = 2;
+
+  // nonce_hex is the hex representation of the consumed nonce.
+  string nonce_hex = 3;
+}
+
+// ─── MsgReceiveWithAuthorization ─────────────────────────────────────────────
+
+// MsgReceiveWithAuthorization is the pull variant of the transfer flow.
+// The recipient (not a third-party facilitator) submits the transaction.
+// The MsgServer enforces ctx.Signer == authorization.to to prevent
+// front-running: only the intended recipient can trigger settlement.
+//
+// Validation order is identical to MsgTransferWithAuthorization with the
+// additional step that signer == authorization.to is checked first.
+message MsgReceiveWithAuthorization {
+  option (cosmos.msg.v1.signer) = "receiver";
+  option (amino.name)           = "cosmos/evm/MsgReceiveWithAuthorization";
+
+  // receiver must equal authorization.to. Enforced by MsgServer.
+  string receiver = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // authorization is the off-chain signed payload from the sender.
+  Authorization authorization = 2 [(gogoproto.nullable) = false];
+
+  // signature is the sender's secp256k1 signature over
+  // sha256(proto_encode(authorization)).
+  bytes signature = 3;
+}
+
+message MsgReceiveWithAuthorizationResponse {
+  // from echoes the sender address.
+  string from = 1;
+
+  // to echoes the recipient / signer address.
+  string to = 2;
+
+  // nonce_hex is the hex representation of the consumed nonce.
+  string nonce_hex = 3;
+}
+
+// ─── MsgCancelAuthorization ──────────────────────────────────────────────────
+
+// MsgCancelAuthorization lets a sender revoke an off-chain signed Authorization
+// before a facilitator submits it. It marks the nonce as consumed (no transfer
+// executed) so that any facilitator holding the old signed payload cannot
+// use it later.
+//
+// The sender must sign this on-chain transaction themselves — it increments
+// their account sequence once, which is the expected cost of revocation.
+message MsgCancelAuthorization {
+  option (cosmos.msg.v1.signer) = "sender";
+  option (amino.name)           = "cosmos/evm/MsgCancelAuthorization";
+
+  // sender is the address that originally signed the Authorization being
+  // cancelled. Must be the tx signer.
+  string sender = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // nonce is the 32-byte random value from the Authorization to cancel.
+  bytes nonce = 2;
+}
+
+message MsgCancelAuthorizationResponse {
+  // nonce_hex confirms which nonce was cancelled.
+  string nonce_hex = 1;
+}
+
+// ─── MsgUpdateParams ─────────────────────────────────────────────────────────
+
+// MsgUpdateParams is governance-gated and may only be submitted by the
+// governance module account (authority).
+message MsgUpdateParams {
+  option (cosmos.msg.v1.signer) = "authority";
+  option (amino.name)           = "cosmos/evm/x/wauth/MsgUpdateParams";
+
+  // authority is the governance module account address.
+  string authority = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // params contains the updated module parameters. All fields are replaced;
+  // partial updates are not supported.
+  Params params = 2 [(gogoproto.nullable) = false, (amino.dont_omitempty) = true];
+}
+
+message MsgUpdateParamsResponse {}

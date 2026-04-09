@@ -45,8 +45,8 @@ type EventIBCTransfer struct {
 	Memo          string
 }
 
-// EventTransferAuthorization is the event type emitted when a transfer authorization is created.
-type EventTransferAuthorization struct {
+// Eventwauthorization is the event type emitted when a transfer authorization is created.
+type Eventwauthorization struct {
 	Grantee     common.Address
 	Granter     common.Address
 	Allocations []cmn.ICS20Allocation

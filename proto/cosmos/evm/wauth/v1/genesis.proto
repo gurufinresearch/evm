@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package cosmos.evm.wauth.v1;
+
+import "amino/amino.proto";
+import "gogoproto/gogo.proto";
+import "cosmos/evm/wauth/v1/wauth.proto";
+
+option go_package                      = "github.com/cosmos/evm/x/wauth/types";
+option (gogoproto.goproto_getters_all) = false;
+
+// GenesisState defines the wauth module's genesis state.
+//
+// On chain start, nonce_records allows restoring previously consumed nonces
+// (e.g. after an upgrade or state export-import) so that no authorization
+// can be replayed across a restart.
+message GenesisState {
+  option (amino.name) = "cosmos/evm/x/wauth/GenesisState";
+
+  // params holds the module's configurable parameters.
+  Params params = 1 [(gogoproto.nullable) = false, (amino.dont_omitempty) = true];
+
+  // nonce_records is the set of already-consumed nonces being exported.
+  // Only records whose prune_after is still in the future need to be included;
+  // expired records may be omitted to keep genesis size bounded.
+  repeated NonceRecord nonce_records = 2 [(gogoproto.nullable) = false];
+}

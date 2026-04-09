@@ -19,6 +19,7 @@ CONFIG_TOML=$CHAINDIR/config/config.toml
 APP_TOML=$CHAINDIR/config/app.toml
 GENESIS=$CHAINDIR/config/genesis.json
 TMP_GENESIS=$CHAINDIR/config/tmp_genesis.json
+DNOM=./build/evmd
 
 # validate dependencies are installed
 command -v jq >/dev/null 2>&1 || {
@@ -30,7 +31,7 @@ command -v jq >/dev/null 2>&1 || {
 set -e
 
 # ------------- Flags -------------
-install=true
+install=false
 overwrite=""
 BUILD_FOR_DEBUG=false
 ADDITIONAL_USERS=0
@@ -164,20 +165,20 @@ write_mnemonics_yaml() {
 # ---------- Add funded account ----------
 add_genesis_funds() {
   local keyname="$1"
-  evmd genesis add-genesis-account "$keyname" 1000000000000000000000atest --keyring-backend "$KEYRING" --home "$CHAINDIR"
+  $DNOM genesis add-genesis-account "$keyname" 1000000000000000000000atest --keyring-backend "$KEYRING" --home "$CHAINDIR"
 }
 
 # Setup local node if overwrite is set to Yes, otherwise skip setup
 if [[ $overwrite == "y" || $overwrite == "Y" ]]; then
   rm -rf "$CHAINDIR"
 
-  evmd config set client chain-id "$CHAINID" --home "$CHAINDIR"
-  evmd config set client keyring-backend "$KEYRING" --home "$CHAINDIR"
+  $DNOM config set client chain-id "$CHAINID" --home "$CHAINDIR"
+  $DNOM config set client keyring-backend "$KEYRING" --home "$CHAINDIR"
 
   # ---------------- Validator key ----------------
   VAL_KEY="mykey"
   VAL_MNEMONIC="gesture inject test cycle original hollow east ridge hen combine junk child bacon zero hope comfort vacuum milk pitch cage oppose unhappy lunar seat"
-  echo "$VAL_MNEMONIC" | evmd keys add "$VAL_KEY" --recover --keyring-backend "$KEYRING" --algo "$KEYALGO" --home "$CHAINDIR"
+  echo "$VAL_MNEMONIC" | $DNOM keys add "$VAL_KEY" --recover --keyring-backend "$KEYRING" --algo "$KEYALGO" --home "$CHAINDIR"
 
   # ---------------- dev mnemonics source ----------------
   # dev0 address 0xC6Fe5D33615a1C52c08018c47E8Bc53646A0E101 | cosmos1cml96vmptgw99syqrrz8az79xer2pcgp84pdun
@@ -191,6 +192,49 @@ if [[ $overwrite == "y" || $overwrite == "Y" ]]; then
 
 	# dev3 address 0x498B5AeC5D439b733dC2F58AB489783A23FB26dA | cosmos1fx944mzagwdhx0wz7k9tfztc8g3lkfk6rrgv6l
 	# dev3's private key: 0x8a36c69d940a92fcea94b36d0f2928c7a0ee19a90073eda769693298dfa9603b # gitleaks:allow
+
+
+
+# adding key for dev0
+
+# - address: cosmos1cml96vmptgw99syqrrz8az79xer2pcgp95srxm
+#   name: dev0
+#   pubkey: '{"@type":"/cosmos.evm.crypto.v1.ethsecp256k1.PubKey","key":"AtXCpR7zQkJ2tZ3oiKA3V9ugfBEkUUmw6dC1bQAX8f3v"}'
+#   type: local
+
+# adding key for dev1
+
+# - address: cosmos1jcltmuhplrdcwp7stlr4hlhlhgd4htqhnu0t2g
+#   name: dev1
+#   pubkey: '{"@type":"/cosmos.evm.crypto.v1.ethsecp256k1.PubKey","key":"ArMvs2q6M7Tu0EoohH+TvZGcHe3KWuaAJJeRpEp6jskn"}'
+#   type: local
+
+# adding key for dev2 --> client
+
+# - address: cosmos1gzsvk8rruqn2sx64acfsskrwy8hvrmafzhvvr0
+#   name: dev2
+#   pubkey: '{"@type":"/cosmos.evm.crypto.v1.ethsecp256k1.PubKey","key":"A6q73mavKf+3Su1r9Ks6Y3w6T+17Ety5opH7/lFW99ek"}'
+#   type: local
+
+# adding key for dev3 --> facilitator
+
+# - address: cosmos1fx944mzagwdhx0wz7k9tfztc8g3lkfk6pzezqh
+#   name: dev3
+#   pubkey: '{"@type":"/cosmos.evm.crypto.v1.ethsecp256k1.PubKey","key":"A0KzLfOTKvyCPfvxSz7xAMzCzmJNkSIpfI1JrDCxbmUW"}'
+#   type: local
+
+# adding key for tester_receiver --> receiver
+# - address: cosmos1egrkr5tu8azafsl6pyt3dgeft4nsuekjkq7trh
+#   name: tester_receiver
+#   pubkey: '{"@type":"/cosmos.evm.crypto.v1.ethsecp256k1.PubKey","key":"A+z8YcXxTqFHHwEin3Hci0W/oX30WXlY/eoeuhrp737c"}'
+#   type: local
+
+# hazard romance certain flash maze black drill cinnamon stereo horn student nice pitch cloud soul version game left future tilt cat coral family talk
+
+
+
+
+
   default_mnemonics=(
     "copper push brief egg scan entry inform record adjust fossil boss egg comic alien upon aspect dry avoid interest fury window hint race symptom" # dev0
     "maximum display century economy unlock van census kite error heart snow filter midnight usage egg venture cash kick motor survey drastic edge muffin visual" # dev1
@@ -228,7 +272,7 @@ if [[ $overwrite == "y" || $overwrite == "Y" ]]; then
   fi
 
   # init chain w/ validator mnemonic
-  echo "$VAL_MNEMONIC" | evmd init $MONIKER -o --chain-id "$CHAINID" --home "$CHAINDIR" --recover
+  echo "$VAL_MNEMONIC" | $DNOM init $MONIKER -o --chain-id "$CHAINID" --home "$CHAINDIR" --recover
 
   # ---------- Genesis customizations ----------
   jq '.app_state["staking"]["params"]["bond_denom"]="atest"' "$GENESIS" >"$TMP_GENESIS" && mv "$TMP_GENESIS" "$GENESIS"
@@ -255,7 +299,7 @@ if [[ $overwrite == "y" || $overwrite == "Y" ]]; then
   sed -i.bak 's/"expedited_voting_period": "86400s"/"expedited_voting_period": "15s"/g' "$GENESIS"
 
   # fund validator (devs already funded in the loop)
-  evmd genesis add-genesis-account "$VAL_KEY" 100000000000000000000000000atest --keyring-backend "$KEYRING" --home "$CHAINDIR"
+  $DNOM genesis add-genesis-account "$VAL_KEY" 100000000000000000000000000atest --keyring-backend "$KEYRING" --home "$CHAINDIR"
 
   # ---------- Config customizations ----------
   sed -i.bak 's/timeout_propose = "3s"/timeout_propose = "2s"/g' "$CONFIG_TOML"
@@ -291,7 +335,7 @@ if [[ $overwrite == "y" || $overwrite == "Y" ]]; then
     echo "adding key for $keyname"
 
     # Add key to keyring using the mnemonic
-    echo "$mnemonic" | evmd keys add "$keyname" --recover --keyring-backend "$KEYRING" --algo "$KEYALGO" --home "$CHAINDIR"
+    echo "$mnemonic" | $DNOM keys add "$keyname" --recover --keyring-backend "$KEYRING" --algo "$KEYALGO" --home "$CHAINDIR"
 
     # Fund the account in genesis
     add_genesis_funds "$keyname"
@@ -304,7 +348,7 @@ if [[ $overwrite == "y" || $overwrite == "Y" ]]; then
       keyname="dev${idx}"
 
       # create key and capture mnemonic
-      mnemonic_out="$(evmd keys add "$keyname" --keyring-backend "$KEYRING" --algo "$KEYALGO" --home "$CHAINDIR" 2>&1)"
+      mnemonic_out="$($DNOM keys add "$keyname" --keyring-backend "$KEYRING" --algo "$KEYALGO" --home "$CHAINDIR" 2>&1)"
       # try to grab a line that looks like a seed phrase (>=12 words), else last line
       user_mnemonic="$(echo "$mnemonic_out" | grep -E '([[:alpha:]]+[[:space:]]+){11,}[[:alpha:]]+$' | tail -1)"
       if [[ -z "$user_mnemonic" ]]; then
@@ -323,9 +367,9 @@ if [[ $overwrite == "y" || $overwrite == "Y" ]]; then
   fi
 
   # --------- Finalize genesis ---------
-  evmd genesis gentx "$VAL_KEY" 1000000000000000000000atest --gas-prices ${BASEFEE}atest --keyring-backend "$KEYRING" --chain-id "$CHAINID" --home "$CHAINDIR"
-  evmd genesis collect-gentxs --home "$CHAINDIR"
-  evmd genesis validate-genesis --home "$CHAINDIR"
+  $DNOM genesis gentx "$VAL_KEY" 1000000000000000000000atest --gas-prices ${BASEFEE}atest --keyring-backend "$KEYRING" --chain-id "$CHAINID" --home "$CHAINDIR"
+  $DNOM genesis collect-gentxs --home "$CHAINDIR"
+  $DNOM genesis validate-genesis --home "$CHAINDIR"
 
   # --------- Write YAML with mnemonics if the user specified more ---------
   if [[ "$ADDITIONAL_USERS" -gt 0 ]]; then
@@ -338,7 +382,7 @@ if [[ $overwrite == "y" || $overwrite == "Y" ]]; then
 fi
 
 # Start the node
-evmd start "$TRACE" \
+$DNOM start "$TRACE" \
 	--pruning nothing \
 	--log_level $LOGLEVEL \
 	--minimum-gas-prices=0atest \
