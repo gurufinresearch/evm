@@ -31,26 +31,101 @@ var _ = math.Inf
 // proto package needs to be updated.
 const _ = proto.GoGoProtoPackageIsVersion3 // please upgrade the proto package
 
-// MsgTransferWithAuthorization is submitted by a facilitator (relayer) to
-// execute a transfer on behalf of a sender who signed an Authorization
-// off-chain. The facilitator does not need any relationship with the sender
-// beyond possessing the signed payload and covering gas.
-//
-// Validation order in MsgServer:
-//  1. Decode and validate authorization fields (non-zero coins, addresses).
-//  2. Check block_time in [valid_after, valid_before].
-//  3. Check nonce not already in KVStore (replay protection).
-//  4. Verify signature over sha256(proto_encode(authorization)).
-//  5. Call bank.SendCoins(from, to, coins).
-//  6. Write nonce to KVStore, emit EventAuthorizationUsed.
-type MsgTransferWithAuthorization struct {
-	// facilitator is the address submitting and paying gas for this transaction.
-	// It has no privilege over the transferred funds beyond submission.
+// MsgMultiTransferWithAuthorization defines a Msg to settle many signed
+// authorizations in one transaction. Each item is validated and executed
+// independently; per-item outcomes are returned in results (a single item
+// failure does not revert sibling items).
+type MsgMultiTransferWithAuthorization struct {
+	// facilitator pays gas and broadcasts the tx.
 	Facilitator string `protobuf:"bytes,1,opt,name=facilitator,proto3" json:"facilitator,omitempty"`
-	// authorization is the off-chain signed payload from the sender.
+	// items is the batch; size is capped in the module.
+	Items []SignedAuthorization `protobuf:"bytes,2,rep,name=items,proto3" json:"items"`
+}
+
+func (m *MsgMultiTransferWithAuthorization) Reset()         { *m = MsgMultiTransferWithAuthorization{} }
+func (m *MsgMultiTransferWithAuthorization) String() string { return proto.CompactTextString(m) }
+func (*MsgMultiTransferWithAuthorization) ProtoMessage()    {}
+func (*MsgMultiTransferWithAuthorization) Descriptor() ([]byte, []int) {
+	return fileDescriptor_360b779ed9b27bf4, []int{0}
+}
+func (m *MsgMultiTransferWithAuthorization) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgMultiTransferWithAuthorization) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgMultiTransferWithAuthorization.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgMultiTransferWithAuthorization) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgMultiTransferWithAuthorization.Merge(m, src)
+}
+func (m *MsgMultiTransferWithAuthorization) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgMultiTransferWithAuthorization) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgMultiTransferWithAuthorization.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgMultiTransferWithAuthorization proto.InternalMessageInfo
+
+type MsgMultiTransferWithAuthorizationResponse struct {
+	// success_count is how many items completed transfer and nonce consumption.
+	SuccessCount uint32 `protobuf:"varint,1,opt,name=success_count,json=successCount,proto3" json:"success_count,omitempty"`
+	// results echoes each input item with success and error set per item.
+	Results []SignedAuthorization `protobuf:"bytes,2,rep,name=results,proto3" json:"results"`
+}
+
+func (m *MsgMultiTransferWithAuthorizationResponse) Reset() {
+	*m = MsgMultiTransferWithAuthorizationResponse{}
+}
+func (m *MsgMultiTransferWithAuthorizationResponse) String() string {
+	return proto.CompactTextString(m)
+}
+func (*MsgMultiTransferWithAuthorizationResponse) ProtoMessage() {}
+func (*MsgMultiTransferWithAuthorizationResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_360b779ed9b27bf4, []int{1}
+}
+func (m *MsgMultiTransferWithAuthorizationResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgMultiTransferWithAuthorizationResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgMultiTransferWithAuthorizationResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgMultiTransferWithAuthorizationResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgMultiTransferWithAuthorizationResponse.Merge(m, src)
+}
+func (m *MsgMultiTransferWithAuthorizationResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgMultiTransferWithAuthorizationResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgMultiTransferWithAuthorizationResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgMultiTransferWithAuthorizationResponse proto.InternalMessageInfo
+
+// MsgTransferWithAuthorization defines a Msg to settle one signed Authorization.
+type MsgTransferWithAuthorization struct {
+	// facilitator pays gas and broadcasts the tx.
+	Facilitator string `protobuf:"bytes,1,opt,name=facilitator,proto3" json:"facilitator,omitempty"`
+	// authorization is the unsigned payload the authorizer signed off-chain.
 	Authorization Authorization `protobuf:"bytes,2,opt,name=authorization,proto3" json:"authorization"`
-	// signature is the sender's secp256k1 signature (64 bytes, compact R||S) over
-	// sha256(proto_encode(authorization)).
+	// signature is the authorizer's signature over the authorization digest.
 	Signature []byte `protobuf:"bytes,3,opt,name=signature,proto3" json:"signature,omitempty"`
 }
 
@@ -58,7 +133,7 @@ func (m *MsgTransferWithAuthorization) Reset()         { *m = MsgTransferWithAut
 func (m *MsgTransferWithAuthorization) String() string { return proto.CompactTextString(m) }
 func (*MsgTransferWithAuthorization) ProtoMessage()    {}
 func (*MsgTransferWithAuthorization) Descriptor() ([]byte, []int) {
-	return fileDescriptor_360b779ed9b27bf4, []int{0}
+	return fileDescriptor_360b779ed9b27bf4, []int{2}
 }
 func (m *MsgTransferWithAuthorization) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -88,11 +163,9 @@ func (m *MsgTransferWithAuthorization) XXX_DiscardUnknown() {
 var xxx_messageInfo_MsgTransferWithAuthorization proto.InternalMessageInfo
 
 type MsgTransferWithAuthorizationResponse struct {
-	// from echoes the sender address for client convenience.
 	From string `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
-	// to echoes the recipient address.
-	To string `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`
-	// nonce_hex is the hex representation of the consumed nonce.
+	To   string `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`
+	// nonce_hex is the consumed nonce as hex.
 	NonceHex string `protobuf:"bytes,3,opt,name=nonce_hex,json=nonceHex,proto3" json:"nonce_hex,omitempty"`
 }
 
@@ -100,7 +173,7 @@ func (m *MsgTransferWithAuthorizationResponse) Reset()         { *m = MsgTransfe
 func (m *MsgTransferWithAuthorizationResponse) String() string { return proto.CompactTextString(m) }
 func (*MsgTransferWithAuthorizationResponse) ProtoMessage()    {}
 func (*MsgTransferWithAuthorizationResponse) Descriptor() ([]byte, []int) {
-	return fileDescriptor_360b779ed9b27bf4, []int{1}
+	return fileDescriptor_360b779ed9b27bf4, []int{3}
 }
 func (m *MsgTransferWithAuthorizationResponse) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -129,20 +202,12 @@ func (m *MsgTransferWithAuthorizationResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgTransferWithAuthorizationResponse proto.InternalMessageInfo
 
-// MsgReceiveWithAuthorization is the pull variant of the transfer flow.
-// The recipient (not a third-party facilitator) submits the transaction.
-// The MsgServer enforces ctx.Signer == authorization.to to prevent
-// front-running: only the intended recipient can trigger settlement.
-//
-// Validation order is identical to MsgTransferWithAuthorization with the
-// additional step that signer == authorization.to is checked first.
+// MsgReceiveWithAuthorization defines the pull-flow Msg (recipient submits).
 type MsgReceiveWithAuthorization struct {
-	// receiver must equal authorization.to. Enforced by MsgServer.
-	Receiver string `protobuf:"bytes,1,opt,name=receiver,proto3" json:"receiver,omitempty"`
-	// authorization is the off-chain signed payload from the sender.
+	// receiver must equal authorization.to.
+	Receiver      string        `protobuf:"bytes,1,opt,name=receiver,proto3" json:"receiver,omitempty"`
 	Authorization Authorization `protobuf:"bytes,2,opt,name=authorization,proto3" json:"authorization"`
-	// signature is the sender's secp256k1 signature over
-	// sha256(proto_encode(authorization)).
+	// signature is the authorizer's signature over the authorization digest.
 	Signature []byte `protobuf:"bytes,3,opt,name=signature,proto3" json:"signature,omitempty"`
 }
 
@@ -150,7 +215,7 @@ func (m *MsgReceiveWithAuthorization) Reset()         { *m = MsgReceiveWithAutho
 func (m *MsgReceiveWithAuthorization) String() string { return proto.CompactTextString(m) }
 func (*MsgReceiveWithAuthorization) ProtoMessage()    {}
 func (*MsgReceiveWithAuthorization) Descriptor() ([]byte, []int) {
-	return fileDescriptor_360b779ed9b27bf4, []int{2}
+	return fileDescriptor_360b779ed9b27bf4, []int{4}
 }
 func (m *MsgReceiveWithAuthorization) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -180,11 +245,8 @@ func (m *MsgReceiveWithAuthorization) XXX_DiscardUnknown() {
 var xxx_messageInfo_MsgReceiveWithAuthorization proto.InternalMessageInfo
 
 type MsgReceiveWithAuthorizationResponse struct {
-	// from echoes the sender address.
-	From string `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
-	// to echoes the recipient / signer address.
-	To string `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`
-	// nonce_hex is the hex representation of the consumed nonce.
+	From     string `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
+	To       string `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`
 	NonceHex string `protobuf:"bytes,3,opt,name=nonce_hex,json=nonceHex,proto3" json:"nonce_hex,omitempty"`
 }
 
@@ -192,7 +254,7 @@ func (m *MsgReceiveWithAuthorizationResponse) Reset()         { *m = MsgReceiveW
 func (m *MsgReceiveWithAuthorizationResponse) String() string { return proto.CompactTextString(m) }
 func (*MsgReceiveWithAuthorizationResponse) ProtoMessage()    {}
 func (*MsgReceiveWithAuthorizationResponse) Descriptor() ([]byte, []int) {
-	return fileDescriptor_360b779ed9b27bf4, []int{3}
+	return fileDescriptor_360b779ed9b27bf4, []int{5}
 }
 func (m *MsgReceiveWithAuthorizationResponse) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -221,18 +283,11 @@ func (m *MsgReceiveWithAuthorizationResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgReceiveWithAuthorizationResponse proto.InternalMessageInfo
 
-// MsgCancelAuthorization lets a sender revoke an off-chain signed Authorization
-// before a facilitator submits it. It marks the nonce as consumed (no transfer
-// executed) so that any facilitator holding the old signed payload cannot
-// use it later.
-//
-// The sender must sign this on-chain transaction themselves — it increments
-// their account sequence once, which is the expected cost of revocation.
+// MsgCancelAuthorization defines a Msg to burn a nonce without transferring.
 type MsgCancelAuthorization struct {
-	// sender is the address that originally signed the Authorization being
-	// cancelled. Must be the tx signer.
+	// sender is the authorizer and tx signer.
 	Sender string `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
-	// nonce is the 32-byte random value from the Authorization to cancel.
+	// nonce is the 32-byte nonce to cancel.
 	Nonce []byte `protobuf:"bytes,2,opt,name=nonce,proto3" json:"nonce,omitempty"`
 }
 
@@ -240,7 +295,7 @@ func (m *MsgCancelAuthorization) Reset()         { *m = MsgCancelAuthorization{}
 func (m *MsgCancelAuthorization) String() string { return proto.CompactTextString(m) }
 func (*MsgCancelAuthorization) ProtoMessage()    {}
 func (*MsgCancelAuthorization) Descriptor() ([]byte, []int) {
-	return fileDescriptor_360b779ed9b27bf4, []int{4}
+	return fileDescriptor_360b779ed9b27bf4, []int{6}
 }
 func (m *MsgCancelAuthorization) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -270,7 +325,6 @@ func (m *MsgCancelAuthorization) XXX_DiscardUnknown() {
 var xxx_messageInfo_MsgCancelAuthorization proto.InternalMessageInfo
 
 type MsgCancelAuthorizationResponse struct {
-	// nonce_hex confirms which nonce was cancelled.
 	NonceHex string `protobuf:"bytes,1,opt,name=nonce_hex,json=nonceHex,proto3" json:"nonce_hex,omitempty"`
 }
 
@@ -278,7 +332,7 @@ func (m *MsgCancelAuthorizationResponse) Reset()         { *m = MsgCancelAuthori
 func (m *MsgCancelAuthorizationResponse) String() string { return proto.CompactTextString(m) }
 func (*MsgCancelAuthorizationResponse) ProtoMessage()    {}
 func (*MsgCancelAuthorizationResponse) Descriptor() ([]byte, []int) {
-	return fileDescriptor_360b779ed9b27bf4, []int{5}
+	return fileDescriptor_360b779ed9b27bf4, []int{7}
 }
 func (m *MsgCancelAuthorizationResponse) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -307,13 +361,11 @@ func (m *MsgCancelAuthorizationResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgCancelAuthorizationResponse proto.InternalMessageInfo
 
-// MsgUpdateParams is governance-gated and may only be submitted by the
-// governance module account (authority).
+// MsgUpdateParams defines a governance Msg to replace module Params.
 type MsgUpdateParams struct {
-	// authority is the governance module account address.
+	// authority is the x/gov module account.
 	Authority string `protobuf:"bytes,1,opt,name=authority,proto3" json:"authority,omitempty"`
-	// params contains the updated module parameters. All fields are replaced;
-	// partial updates are not supported.
+	// params replaces the full Params object (no partial merge).
 	Params Params `protobuf:"bytes,2,opt,name=params,proto3" json:"params"`
 }
 
@@ -321,7 +373,7 @@ func (m *MsgUpdateParams) Reset()         { *m = MsgUpdateParams{} }
 func (m *MsgUpdateParams) String() string { return proto.CompactTextString(m) }
 func (*MsgUpdateParams) ProtoMessage()    {}
 func (*MsgUpdateParams) Descriptor() ([]byte, []int) {
-	return fileDescriptor_360b779ed9b27bf4, []int{6}
+	return fileDescriptor_360b779ed9b27bf4, []int{8}
 }
 func (m *MsgUpdateParams) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -357,7 +409,7 @@ func (m *MsgUpdateParamsResponse) Reset()         { *m = MsgUpdateParamsResponse
 func (m *MsgUpdateParamsResponse) String() string { return proto.CompactTextString(m) }
 func (*MsgUpdateParamsResponse) ProtoMessage()    {}
 func (*MsgUpdateParamsResponse) Descriptor() ([]byte, []int) {
-	return fileDescriptor_360b779ed9b27bf4, []int{7}
+	return fileDescriptor_360b779ed9b27bf4, []int{9}
 }
 func (m *MsgUpdateParamsResponse) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -387,6 +439,8 @@ func (m *MsgUpdateParamsResponse) XXX_DiscardUnknown() {
 var xxx_messageInfo_MsgUpdateParamsResponse proto.InternalMessageInfo
 
 func init() {
+	proto.RegisterType((*MsgMultiTransferWithAuthorization)(nil), "cosmos.evm.wauth.v1.MsgMultiTransferWithAuthorization")
+	proto.RegisterType((*MsgMultiTransferWithAuthorizationResponse)(nil), "cosmos.evm.wauth.v1.MsgMultiTransferWithAuthorizationResponse")
 	proto.RegisterType((*MsgTransferWithAuthorization)(nil), "cosmos.evm.wauth.v1.MsgTransferWithAuthorization")
 	proto.RegisterType((*MsgTransferWithAuthorizationResponse)(nil), "cosmos.evm.wauth.v1.MsgTransferWithAuthorizationResponse")
 	proto.RegisterType((*MsgReceiveWithAuthorization)(nil), "cosmos.evm.wauth.v1.MsgReceiveWithAuthorization")
@@ -400,50 +454,57 @@ func init() {
 func init() { proto.RegisterFile("cosmos/evm/wauth/v1/tx.proto", fileDescriptor_360b779ed9b27bf4) }
 
 var fileDescriptor_360b779ed9b27bf4 = []byte{
-	// 674 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xbc, 0x55, 0xcf, 0x4f, 0xd4, 0x40,
-	0x14, 0xde, 0x59, 0x7e, 0x84, 0x3e, 0x50, 0x63, 0x21, 0xb2, 0x14, 0x52, 0xb0, 0x10, 0x25, 0xa8,
-	0x2d, 0x0b, 0x6a, 0x70, 0xa3, 0x26, 0xac, 0x17, 0x2f, 0x6b, 0x4c, 0xd5, 0x98, 0x78, 0x21, 0xc3,
-	0xee, 0xec, 0x6c, 0x13, 0xda, 0xd9, 0x74, 0x66, 0x97, 0xc5, 0x93, 0xf1, 0x40, 0xa2, 0x27, 0x13,
-	0xff, 0x09, 0x8f, 0x1c, 0xfc, 0x03, 0x3c, 0x72, 0x24, 0x9e, 0x3c, 0x19, 0x85, 0x03, 0x7f, 0x84,
-	0x89, 0x31, 0x9d, 0x96, 0xa5, 0xc5, 0x76, 0x81, 0xc4, 0x78, 0xd9, 0xb4, 0xf3, 0xbe, 0xf7, 0x7d,
-	0xef, 0xfb, 0xfa, 0xda, 0x85, 0xa9, 0x2a, 0xe3, 0x2e, 0xe3, 0x16, 0x69, 0xbb, 0xd6, 0x26, 0x6e,
-	0x89, 0x86, 0xd5, 0x2e, 0x5a, 0xa2, 0x63, 0x36, 0x7d, 0x26, 0x98, 0x3a, 0x1a, 0x56, 0x4d, 0xd2,
-	0x76, 0x4d, 0x59, 0x35, 0xdb, 0x45, 0xed, 0x32, 0x76, 0x1d, 0x8f, 0x59, 0xf2, 0x37, 0xc4, 0x69,
-	0xe3, 0x11, 0x8b, 0xcb, 0x69, 0xd0, 0xef, 0x72, 0x1a, 0x15, 0x26, 0xc2, 0xc2, 0x9a, 0xbc, 0xb3,
-	0x22, 0xb6, 0xb0, 0x34, 0x46, 0x19, 0x65, 0xe1, 0x79, 0x70, 0x15, 0x9d, 0x4e, 0xa7, 0xcd, 0x13,
-	0x4a, 0x4b, 0x80, 0xb1, 0x9d, 0x87, 0xa9, 0x0a, 0xa7, 0xcf, 0x7d, 0xec, 0xf1, 0x3a, 0xf1, 0x5f,
-	0x3a, 0xa2, 0xb1, 0xda, 0x12, 0x0d, 0xe6, 0x3b, 0xaf, 0xb1, 0x70, 0x98, 0xa7, 0x96, 0x60, 0xb8,
-	0x8e, 0xab, 0xce, 0x86, 0x23, 0xb0, 0x60, 0x7e, 0x01, 0xcd, 0xa0, 0x79, 0xa5, 0x5c, 0xf8, 0xfa,
-	0xf9, 0xd6, 0x58, 0x24, 0xbf, 0x5a, 0xab, 0xf9, 0x84, 0xf3, 0x67, 0xc2, 0x77, 0x3c, 0x6a, 0xc7,
-	0xc1, 0xea, 0x13, 0xb8, 0x80, 0xe3, 0x64, 0x85, 0xfc, 0x0c, 0x9a, 0x1f, 0x5e, 0x32, 0xcc, 0x94,
-	0x1c, 0xcc, 0x84, 0x6c, 0xb9, 0x7f, 0xf7, 0xfb, 0x74, 0xce, 0x4e, 0xb6, 0xab, 0x53, 0xa0, 0x70,
-	0x87, 0x7a, 0x58, 0xb4, 0x7c, 0x52, 0xe8, 0x9b, 0x41, 0xf3, 0x23, 0xf6, 0xf1, 0x41, 0xe9, 0xfe,
-	0xdb, 0xc3, 0x9d, 0x85, 0xb8, 0xfe, 0xfb, 0xc3, 0x9d, 0x85, 0xeb, 0xb1, 0x00, 0x7a, 0xf9, 0x34,
-	0x28, 0xcc, 0xf5, 0xaa, 0xdb, 0x84, 0x37, 0x99, 0xc7, 0x89, 0xaa, 0x42, 0x7f, 0xdd, 0x67, 0x6e,
-	0x18, 0x84, 0x2d, 0xaf, 0xd5, 0x8b, 0x90, 0x17, 0x4c, 0x9a, 0x53, 0xec, 0xbc, 0x60, 0xea, 0x24,
-	0x28, 0x1e, 0xf3, 0xaa, 0x64, 0xad, 0x41, 0x3a, 0x72, 0x4e, 0xc5, 0x1e, 0x92, 0x07, 0x8f, 0x49,
-	0xc7, 0xf8, 0x85, 0x60, 0xb2, 0xc2, 0xa9, 0x4d, 0xaa, 0xc4, 0x69, 0x93, 0xbf, 0x03, 0xbf, 0x0d,
-	0x43, 0x7e, 0x58, 0x3b, 0x3d, 0xed, 0x2e, 0xf2, 0x3f, 0x47, 0xbd, 0x12, 0x44, 0xdd, 0x15, 0x0f,
-	0x72, 0xbe, 0x96, 0xcc, 0x39, 0xcb, 0x9d, 0x51, 0x87, 0xd9, 0x1e, 0xe5, 0x7f, 0x97, 0xf2, 0x47,
-	0x04, 0x57, 0x2a, 0x9c, 0x3e, 0xc2, 0x5e, 0x95, 0x6c, 0x24, 0x03, 0x5e, 0x84, 0x41, 0x4e, 0xbc,
-	0xda, 0x19, 0xe2, 0x8d, 0x70, 0xea, 0x18, 0x0c, 0x48, 0x62, 0x29, 0x3e, 0x62, 0x87, 0x37, 0xa5,
-	0x62, 0x10, 0x42, 0x04, 0x09, 0x22, 0xb8, 0x9a, 0x8c, 0x20, 0x45, 0xda, 0x78, 0x00, 0x7a, 0x7a,
-	0xa5, 0x6b, 0x3c, 0x61, 0x0a, 0x9d, 0x30, 0xf5, 0x05, 0xc1, 0xa5, 0x0a, 0xa7, 0x2f, 0x9a, 0x35,
-	0x2c, 0xc8, 0x53, 0xec, 0x63, 0x97, 0xab, 0x77, 0x41, 0x89, 0x9e, 0x9c, 0xd8, 0x3a, 0xd5, 0xd0,
-	0x31, 0x54, 0x7d, 0x08, 0x83, 0x4d, 0xc9, 0x10, 0x6d, 0xca, 0x64, 0xea, 0xa6, 0x84, 0x22, 0x65,
-	0x25, 0x58, 0x91, 0x4f, 0x87, 0x3b, 0x0b, 0xc8, 0x8e, 0xba, 0x4a, 0x77, 0x02, 0xf7, 0xc7, 0x7c,
-	0x41, 0x00, 0x46, 0x2c, 0x80, 0x4e, 0xf4, 0xb9, 0x39, 0x31, 0xae, 0x31, 0x01, 0xe3, 0x27, 0x8e,
-	0x8e, 0xac, 0x2f, 0xfd, 0xee, 0x83, 0xbe, 0x0a, 0xa7, 0xea, 0x3b, 0x04, 0x13, 0xd9, 0xdf, 0xa3,
-	0x62, 0xea, 0x9c, 0xbd, 0x5e, 0x5d, 0xed, 0xde, 0xb9, 0x5b, 0xba, 0x8f, 0x63, 0x1b, 0x41, 0x21,
-	0xf3, 0x4d, 0x5d, 0xcc, 0xe2, 0xcd, 0xea, 0xd0, 0x56, 0xce, 0xdb, 0xd1, 0x1d, 0x64, 0x13, 0x46,
-	0xd3, 0x76, 0xf9, 0x46, 0x16, 0x61, 0x0a, 0x58, 0x5b, 0x3e, 0x07, 0xb8, 0x2b, 0xbc, 0x0e, 0x23,
-	0x89, 0x7d, 0x9b, 0xcb, 0x22, 0x89, 0xa3, 0xb4, 0x9b, 0x67, 0x41, 0x1d, 0x69, 0x68, 0x03, 0x6f,
-	0x82, 0xd5, 0x2a, 0xaf, 0xee, 0xfe, 0xd4, 0x73, 0xbb, 0xfb, 0x3a, 0xda, 0xdb, 0xd7, 0xd1, 0x8f,
-	0x7d, 0x1d, 0x7d, 0x38, 0xd0, 0x73, 0x7b, 0x07, 0x7a, 0xee, 0xdb, 0x81, 0x9e, 0x7b, 0x35, 0x4b,
-	0x1d, 0xd1, 0x68, 0xad, 0x9b, 0x55, 0xe6, 0x5a, 0x29, 0x8b, 0x26, 0xb6, 0x9a, 0x84, 0xaf, 0x0f,
-	0xca, 0x7f, 0xb5, 0xe5, 0x3f, 0x01, 0x00, 0x00, 0xff, 0xff, 0xfd, 0x08, 0xa2, 0xdd, 0x88, 0x07,
-	0x00, 0x00,
+	// 788 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xbc, 0x56, 0xcf, 0x4f, 0x13, 0x5b,
+	0x14, 0xee, 0x2d, 0x94, 0x47, 0x0f, 0xe5, 0xbd, 0xbc, 0x81, 0x3c, 0xca, 0x40, 0x86, 0x32, 0x90,
+	0x67, 0x45, 0x6c, 0x29, 0x28, 0xc1, 0x46, 0x49, 0x5a, 0x5c, 0xb0, 0xa9, 0x31, 0x83, 0xc6, 0xc4,
+	0x0d, 0x19, 0xa6, 0xb7, 0xd3, 0x49, 0x3a, 0x73, 0x9b, 0xb9, 0x77, 0x4a, 0x71, 0x65, 0x5c, 0x90,
+	0xe8, 0xca, 0xc4, 0x8d, 0xfa, 0x17, 0xb8, 0x64, 0xe1, 0x1f, 0xe0, 0x92, 0x25, 0x71, 0xe5, 0xca,
+	0x28, 0x2c, 0xf0, 0x7f, 0x70, 0x63, 0xe6, 0x07, 0x43, 0x07, 0x67, 0x5a, 0x20, 0xea, 0x86, 0xcc,
+	0x9c, 0xf3, 0x9d, 0xef, 0x9c, 0xef, 0x3b, 0xf7, 0x0e, 0x85, 0x49, 0x85, 0x50, 0x9d, 0xd0, 0x3c,
+	0x6e, 0xe9, 0xf9, 0x6d, 0xd9, 0x62, 0xf5, 0x7c, 0xab, 0x90, 0x67, 0xed, 0x5c, 0xd3, 0x24, 0x8c,
+	0x70, 0x23, 0x6e, 0x36, 0x87, 0x5b, 0x7a, 0xce, 0xc9, 0xe6, 0x5a, 0x05, 0xfe, 0x5f, 0x59, 0xd7,
+	0x0c, 0x92, 0x77, 0xfe, 0xba, 0x38, 0x7e, 0xcc, 0x63, 0xd1, 0xa9, 0x6a, 0xd7, 0xeb, 0x54, 0xf5,
+	0x12, 0xe3, 0x6e, 0x62, 0xd3, 0x79, 0xcb, 0x7b, 0x6c, 0x6e, 0x6a, 0x54, 0x25, 0x2a, 0x71, 0xe3,
+	0xf6, 0x93, 0x17, 0x9d, 0x0a, 0x9b, 0xc7, 0x6d, 0xed, 0x00, 0xc4, 0x6f, 0x08, 0xa6, 0x2b, 0x54,
+	0xad, 0x58, 0x0d, 0xa6, 0x3d, 0x30, 0x65, 0x83, 0xd6, 0xb0, 0xf9, 0x48, 0x63, 0xf5, 0x92, 0xc5,
+	0xea, 0xc4, 0xd4, 0x9e, 0xc8, 0x4c, 0x23, 0x06, 0x57, 0x84, 0xa1, 0x9a, 0xac, 0x68, 0x0d, 0x8d,
+	0xc9, 0x8c, 0x98, 0x69, 0x94, 0x41, 0xd9, 0x64, 0x39, 0xfd, 0xf1, 0xfd, 0xf5, 0x51, 0x6f, 0x86,
+	0x52, 0xb5, 0x6a, 0x62, 0x4a, 0x37, 0x98, 0xa9, 0x19, 0xaa, 0xd4, 0x09, 0xe6, 0xee, 0x42, 0x42,
+	0x63, 0x58, 0xa7, 0xe9, 0x78, 0xa6, 0x2f, 0x3b, 0xb4, 0x98, 0xcd, 0x85, 0x98, 0x90, 0xdb, 0xd0,
+	0x54, 0x03, 0x57, 0x03, 0x4d, 0xcb, 0xfd, 0xfb, 0x9f, 0xa7, 0x62, 0x92, 0x5b, 0x5c, 0x2c, 0x3d,
+	0x3b, 0xde, 0x9b, 0xeb, 0xe4, 0x7d, 0x71, 0xbc, 0x37, 0x37, 0xdf, 0xa1, 0xae, 0xa7, 0x08, 0xf1,
+	0x2d, 0x82, 0xab, 0x3d, 0x51, 0x12, 0xa6, 0x4d, 0x62, 0x50, 0xcc, 0xcd, 0xc0, 0x30, 0xb5, 0x14,
+	0x05, 0x53, 0xba, 0xa9, 0x10, 0xcb, 0x60, 0x8e, 0xe8, 0x61, 0x29, 0xe5, 0x05, 0xd7, 0xec, 0x18,
+	0xb7, 0x0e, 0x7f, 0x99, 0x98, 0x5a, 0x0d, 0x76, 0x59, 0x75, 0x27, 0xe5, 0xe2, 0x6e, 0x1c, 0x26,
+	0x2b, 0x54, 0xfd, 0x3d, 0x2b, 0xb8, 0x07, 0xc3, 0x72, 0x27, 0x59, 0x3a, 0x9e, 0x41, 0xd9, 0xa1,
+	0x45, 0x31, 0x74, 0xd8, 0xb0, 0x31, 0x83, 0xe5, 0xdc, 0x24, 0x24, 0xa9, 0xa6, 0x1a, 0x32, 0xb3,
+	0x4c, 0x9c, 0xee, 0xcb, 0xa0, 0x6c, 0x4a, 0x3a, 0x0d, 0x14, 0x6f, 0x87, 0xad, 0xea, 0x4a, 0x70,
+	0x55, 0xd1, 0x5b, 0x52, 0x61, 0xb6, 0x5b, 0xde, 0xdf, 0x0f, 0x07, 0xfd, 0x35, 0x93, 0xe8, 0xae,
+	0x11, 0x92, 0xf3, 0xcc, 0xfd, 0x0d, 0x71, 0x46, 0x1c, 0x71, 0x49, 0x29, 0xce, 0x08, 0x37, 0x01,
+	0x49, 0x83, 0x18, 0x0a, 0xde, 0xac, 0xe3, 0xb6, 0x33, 0x67, 0x52, 0x1a, 0x74, 0x02, 0xeb, 0xb8,
+	0x2d, 0x7e, 0x47, 0x30, 0x51, 0xa1, 0xaa, 0x84, 0x15, 0xac, 0xb5, 0xf0, 0xcf, 0x86, 0xdf, 0x80,
+	0x41, 0xd3, 0xcd, 0xf5, 0x76, 0xdb, 0x47, 0xfe, 0x61, 0xab, 0x57, 0x6c, 0xab, 0xfd, 0xe6, 0xb6,
+	0xcf, 0xff, 0x07, 0x7d, 0x8e, 0x52, 0x27, 0xd6, 0x60, 0xa6, 0x4b, 0xfa, 0xd7, 0xb9, 0xfc, 0x0a,
+	0xc1, 0x7f, 0x15, 0xaa, 0xae, 0xc9, 0x86, 0x82, 0x1b, 0x41, 0x83, 0x17, 0x60, 0x80, 0x62, 0xa3,
+	0x7a, 0x0e, 0x7b, 0x3d, 0x1c, 0x37, 0x0a, 0x09, 0x87, 0xd8, 0x69, 0x9e, 0x92, 0xdc, 0x97, 0x62,
+	0xc1, 0x36, 0xc1, 0x83, 0xd8, 0x16, 0x4c, 0x07, 0x2d, 0x08, 0x69, 0x2d, 0xde, 0x01, 0x21, 0x3c,
+	0xe3, 0x0b, 0x0f, 0x88, 0x42, 0x67, 0x44, 0x7d, 0x40, 0xf0, 0x4f, 0x85, 0xaa, 0x0f, 0x9b, 0x55,
+	0x99, 0xe1, 0xfb, 0xb2, 0x29, 0xeb, 0x94, 0x5b, 0x86, 0xa4, 0xb7, 0x39, 0xb6, 0xd3, 0x53, 0xd0,
+	0x29, 0x94, 0x5b, 0x85, 0x81, 0xa6, 0xc3, 0xe0, 0x9d, 0x94, 0x89, 0xd0, 0x93, 0xe2, 0x36, 0x29,
+	0x27, 0xed, 0x23, 0xf2, 0xee, 0x78, 0x6f, 0x0e, 0x49, 0x5e, 0x55, 0xf1, 0xa6, 0xad, 0xfe, 0x94,
+	0xcf, 0x36, 0x40, 0xec, 0x30, 0xa0, 0xed, 0x7d, 0xf6, 0xcf, 0x8c, 0x2b, 0x8e, 0xc3, 0xd8, 0x99,
+	0xd0, 0x89, 0xf4, 0xc5, 0x37, 0x09, 0xe8, 0xab, 0x50, 0x95, 0x7b, 0x8e, 0x60, 0x3c, 0xfa, 0x7b,
+	0x54, 0x08, 0x9d, 0xb3, 0xdb, 0xd5, 0xe5, 0x6f, 0x5d, 0xb8, 0xc4, 0x5f, 0xc7, 0x6b, 0x04, 0x42,
+	0x8f, 0xff, 0x51, 0xcb, 0x51, 0xec, 0xdd, 0xeb, 0xf8, 0xd5, 0xcb, 0xd5, 0xf9, 0xa3, 0xed, 0x22,
+	0x48, 0x47, 0x7e, 0x44, 0x16, 0xa2, 0xc8, 0xa3, 0x2a, 0xf8, 0x95, 0x8b, 0x56, 0xf8, 0x83, 0x6c,
+	0xc3, 0x48, 0xd8, 0x35, 0xbb, 0x16, 0x45, 0x18, 0x02, 0xe6, 0x97, 0x2e, 0x00, 0xf6, 0x1b, 0x6f,
+	0x41, 0x2a, 0x70, 0x15, 0x66, 0xa3, 0x48, 0x3a, 0x51, 0xfc, 0xfc, 0x79, 0x50, 0x27, 0x3d, 0xf8,
+	0xc4, 0x53, 0xfb, 0xd4, 0x97, 0x4b, 0xfb, 0x5f, 0x85, 0xd8, 0xfe, 0xa1, 0x80, 0x0e, 0x0e, 0x05,
+	0xf4, 0xe5, 0x50, 0x40, 0x2f, 0x8f, 0x84, 0xd8, 0xc1, 0x91, 0x10, 0xfb, 0x74, 0x24, 0xc4, 0x1e,
+	0xcf, 0xa8, 0x1a, 0xab, 0x5b, 0x5b, 0x39, 0x85, 0xe8, 0xf9, 0x90, 0x3b, 0xc0, 0x76, 0x9a, 0x98,
+	0x6e, 0x0d, 0x38, 0x3f, 0x7c, 0x96, 0x7e, 0x04, 0x00, 0x00, 0xff, 0xff, 0xd0, 0x19, 0x32, 0x4a,
+	0xab, 0x09, 0x00, 0x00,
 }
 
 // Reference imports to suppress errors if they are not otherwise used.
@@ -458,23 +519,18 @@ const _ = grpc.SupportPackageIsVersion4
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://godoc.org/google.golang.org/grpc#ClientConn.NewStream.
 type MsgClient interface {
-	// TransferWithAuthorization allows any facilitator to execute a token
-	// transfer on behalf of a sender who signed an Authorization off-chain.
-	// The facilitator pays gas. The sender's account sequence is not touched.
-	// Multiple Msgs of this type may be packed into a single sdk.Tx to amortize
-	// the facilitator's sequence increment across many authorizations.
+	// TransferWithAuthorization runs bank.SendCoins using an off-chain signed
+	// Authorization; facilitator pays gas and signs the tx.
 	TransferWithAuthorization(ctx context.Context, in *MsgTransferWithAuthorization, opts ...grpc.CallOption) (*MsgTransferWithAuthorizationResponse, error)
-	// ReceiveWithAuthorization is a pull variant: the *recipient* submits the
-	// transaction, proving they have the signed authorization from the sender.
-	// The tx signer (and gas payer) must equal authorization.to.
-	// Prevents front-running by third parties on explicit delivery.
+	// MultiTransferWithAuthorization runs several transfers in one tx; facilitator
+	// signs once. Each item succeeds or fails independently.
+	MultiTransferWithAuthorization(ctx context.Context, in *MsgMultiTransferWithAuthorization, opts ...grpc.CallOption) (*MsgMultiTransferWithAuthorizationResponse, error)
+	// ReceiveWithAuthorization is the pull flow: the recipient submits the tx
+	// and must be authorization.to.
 	ReceiveWithAuthorization(ctx context.Context, in *MsgReceiveWithAuthorization, opts ...grpc.CallOption) (*MsgReceiveWithAuthorizationResponse, error)
-	// CancelAuthorization lets a sender invalidate a previously signed
-	// Authorization before it is used, by marking its nonce as consumed without
-	// executing a transfer. Sender must sign this transaction.
+	// CancelAuthorization marks a nonce used without transferring; sender signs.
 	CancelAuthorization(ctx context.Context, in *MsgCancelAuthorization, opts ...grpc.CallOption) (*MsgCancelAuthorizationResponse, error)
-	// UpdateParams is a governance-gated message to update the module parameters.
-	// authority must be the governance module account address.
+	// UpdateParams updates module params via governance authority.
 	UpdateParams(ctx context.Context, in *MsgUpdateParams, opts ...grpc.CallOption) (*MsgUpdateParamsResponse, error)
 }
 
@@ -489,6 +545,15 @@ func NewMsgClient(cc grpc1.ClientConn) MsgClient {
 func (c *msgClient) TransferWithAuthorization(ctx context.Context, in *MsgTransferWithAuthorization, opts ...grpc.CallOption) (*MsgTransferWithAuthorizationResponse, error) {
 	out := new(MsgTransferWithAuthorizationResponse)
 	err := c.cc.Invoke(ctx, "/cosmos.evm.wauth.v1.Msg/TransferWithAuthorization", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) MultiTransferWithAuthorization(ctx context.Context, in *MsgMultiTransferWithAuthorization, opts ...grpc.CallOption) (*MsgMultiTransferWithAuthorizationResponse, error) {
+	out := new(MsgMultiTransferWithAuthorizationResponse)
+	err := c.cc.Invoke(ctx, "/cosmos.evm.wauth.v1.Msg/MultiTransferWithAuthorization", in, out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -524,23 +589,18 @@ func (c *msgClient) UpdateParams(ctx context.Context, in *MsgUpdateParams, opts 
 
 // MsgServer is the server API for Msg service.
 type MsgServer interface {
-	// TransferWithAuthorization allows any facilitator to execute a token
-	// transfer on behalf of a sender who signed an Authorization off-chain.
-	// The facilitator pays gas. The sender's account sequence is not touched.
-	// Multiple Msgs of this type may be packed into a single sdk.Tx to amortize
-	// the facilitator's sequence increment across many authorizations.
+	// TransferWithAuthorization runs bank.SendCoins using an off-chain signed
+	// Authorization; facilitator pays gas and signs the tx.
 	TransferWithAuthorization(context.Context, *MsgTransferWithAuthorization) (*MsgTransferWithAuthorizationResponse, error)
-	// ReceiveWithAuthorization is a pull variant: the *recipient* submits the
-	// transaction, proving they have the signed authorization from the sender.
-	// The tx signer (and gas payer) must equal authorization.to.
-	// Prevents front-running by third parties on explicit delivery.
+	// MultiTransferWithAuthorization runs several transfers in one tx; facilitator
+	// signs once. Each item succeeds or fails independently.
+	MultiTransferWithAuthorization(context.Context, *MsgMultiTransferWithAuthorization) (*MsgMultiTransferWithAuthorizationResponse, error)
+	// ReceiveWithAuthorization is the pull flow: the recipient submits the tx
+	// and must be authorization.to.
 	ReceiveWithAuthorization(context.Context, *MsgReceiveWithAuthorization) (*MsgReceiveWithAuthorizationResponse, error)
-	// CancelAuthorization lets a sender invalidate a previously signed
-	// Authorization before it is used, by marking its nonce as consumed without
-	// executing a transfer. Sender must sign this transaction.
+	// CancelAuthorization marks a nonce used without transferring; sender signs.
 	CancelAuthorization(context.Context, *MsgCancelAuthorization) (*MsgCancelAuthorizationResponse, error)
-	// UpdateParams is a governance-gated message to update the module parameters.
-	// authority must be the governance module account address.
+	// UpdateParams updates module params via governance authority.
 	UpdateParams(context.Context, *MsgUpdateParams) (*MsgUpdateParamsResponse, error)
 }
 
@@ -550,6 +610,9 @@ type UnimplementedMsgServer struct {
 
 func (*UnimplementedMsgServer) TransferWithAuthorization(ctx context.Context, req *MsgTransferWithAuthorization) (*MsgTransferWithAuthorizationResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method TransferWithAuthorization not implemented")
+}
+func (*UnimplementedMsgServer) MultiTransferWithAuthorization(ctx context.Context, req *MsgMultiTransferWithAuthorization) (*MsgMultiTransferWithAuthorizationResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method MultiTransferWithAuthorization not implemented")
 }
 func (*UnimplementedMsgServer) ReceiveWithAuthorization(ctx context.Context, req *MsgReceiveWithAuthorization) (*MsgReceiveWithAuthorizationResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ReceiveWithAuthorization not implemented")
@@ -579,6 +642,24 @@ func _Msg_TransferWithAuthorization_Handler(srv interface{}, ctx context.Context
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(MsgServer).TransferWithAuthorization(ctx, req.(*MsgTransferWithAuthorization))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_MultiTransferWithAuthorization_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgMultiTransferWithAuthorization)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).MultiTransferWithAuthorization(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/cosmos.evm.wauth.v1.Msg/MultiTransferWithAuthorization",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).MultiTransferWithAuthorization(ctx, req.(*MsgMultiTransferWithAuthorization))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -646,6 +727,10 @@ var _Msg_serviceDesc = grpc.ServiceDesc{
 			Handler:    _Msg_TransferWithAuthorization_Handler,
 		},
 		{
+			MethodName: "MultiTransferWithAuthorization",
+			Handler:    _Msg_MultiTransferWithAuthorization_Handler,
+		},
+		{
 			MethodName: "ReceiveWithAuthorization",
 			Handler:    _Msg_ReceiveWithAuthorization_Handler,
 		},
@@ -660,6 +745,92 @@ var _Msg_serviceDesc = grpc.ServiceDesc{
 	},
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "cosmos/evm/wauth/v1/tx.proto",
+}
+
+func (m *MsgMultiTransferWithAuthorization) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgMultiTransferWithAuthorization) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgMultiTransferWithAuthorization) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Items) > 0 {
+		for iNdEx := len(m.Items) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.Items[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintTx(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.Facilitator) > 0 {
+		i -= len(m.Facilitator)
+		copy(dAtA[i:], m.Facilitator)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Facilitator)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgMultiTransferWithAuthorizationResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgMultiTransferWithAuthorizationResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgMultiTransferWithAuthorizationResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Results) > 0 {
+		for iNdEx := len(m.Results) - 1; iNdEx >= 0; iNdEx-- {
+			{
+				size, err := m.Results[iNdEx].MarshalToSizedBuffer(dAtA[:i])
+				if err != nil {
+					return 0, err
+				}
+				i -= size
+				i = encodeVarintTx(dAtA, i, uint64(size))
+			}
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if m.SuccessCount != 0 {
+		i = encodeVarintTx(dAtA, i, uint64(m.SuccessCount))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
 }
 
 func (m *MsgTransferWithAuthorization) Marshal() (dAtA []byte, err error) {
@@ -985,6 +1156,43 @@ func encodeVarintTx(dAtA []byte, offset int, v uint64) int {
 	dAtA[offset] = uint8(v)
 	return base
 }
+func (m *MsgMultiTransferWithAuthorization) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Facilitator)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	if len(m.Items) > 0 {
+		for _, e := range m.Items {
+			l = e.Size()
+			n += 1 + l + sovTx(uint64(l))
+		}
+	}
+	return n
+}
+
+func (m *MsgMultiTransferWithAuthorizationResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.SuccessCount != 0 {
+		n += 1 + sovTx(uint64(m.SuccessCount))
+	}
+	if len(m.Results) > 0 {
+		for _, e := range m.Results {
+			l = e.Size()
+			n += 1 + l + sovTx(uint64(l))
+		}
+	}
+	return n
+}
+
 func (m *MsgTransferWithAuthorization) Size() (n int) {
 	if m == nil {
 		return 0
@@ -1124,6 +1332,225 @@ func sovTx(x uint64) (n int) {
 }
 func sozTx(x uint64) (n int) {
 	return sovTx(uint64((x << 1) ^ uint64((int64(x) >> 63))))
+}
+func (m *MsgMultiTransferWithAuthorization) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgMultiTransferWithAuthorization: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgMultiTransferWithAuthorization: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Facilitator", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Facilitator = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Items", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Items = append(m.Items, SignedAuthorization{})
+			if err := m.Items[len(m.Items)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgMultiTransferWithAuthorizationResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgMultiTransferWithAuthorizationResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgMultiTransferWithAuthorizationResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SuccessCount", wireType)
+			}
+			m.SuccessCount = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.SuccessCount |= uint32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Results", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Results = append(m.Results, SignedAuthorization{})
+			if err := m.Results[len(m.Results)-1].Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
 }
 func (m *MsgTransferWithAuthorization) Unmarshal(dAtA []byte) error {
 	l := len(dAtA)

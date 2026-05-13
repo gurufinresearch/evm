@@ -15,23 +15,16 @@ import (
 	"github.com/cosmos/evm/x/wauth/types"
 )
 
-// queryServer implements types.QueryServer.
 type queryServer struct {
 	Keeper
 }
 
-// NewQueryServer returns a types.QueryServer backed by this keeper.
 func NewQueryServer(k Keeper) types.QueryServer {
 	return &queryServer{Keeper: k}
 }
 
-// estimatedTransferGas is a conservative constant gas estimate returned by
-// ValidateAuthorization. It approximates the gas consumed by a single
-// MsgTransferWithAuthorization including KVStore writes and bank.SendCoins.
-// Facilitators should add a safety margin when building batched transactions.
+// Rough gas hint for one MsgTransferWithAuthorization (relayers should pad).
 const estimatedTransferGas = uint64(80_000)
-
-// ── Params ────────────────────────────────────────────────────────────────────
 
 func (q queryServer) Params(
 	ctx context.Context,
@@ -43,11 +36,7 @@ func (q queryServer) Params(
 	return &types.QueryParamsResponse{Params: q.GetParams(ctx)}, nil
 }
 
-// ── NonceStatus ───────────────────────────────────────────────────────────────
-
-// NonceStatus checks whether a specific (from, nonce) pair has been consumed.
-// Facilitators should call this before batching an authorization to avoid
-// submitting a transaction that will fail at the replay gate.
+// NonceStatus returns whether a nonce is already spent for from.
 func (q queryServer) NonceStatus(
 	ctx context.Context,
 	req *types.QueryNonceStatusRequest,
@@ -79,10 +68,7 @@ func (q queryServer) NonceStatus(
 	}, nil
 }
 
-// ── NonceRecords ──────────────────────────────────────────────────────────────
-
-// NonceRecords returns all consumed NonceRecords for a given sender address,
-// with optional pagination and prunable-record filtering.
+// NonceRecords lists nonce history for from with optional prunable filter and paging.
 func (q queryServer) NonceRecords(
 	ctx context.Context,
 	req *types.QueryNonceRecordsRequest,
@@ -100,10 +86,8 @@ func (q queryServer) NonceRecords(
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 	blockTime := sdkCtx.BlockTime()
 
-	// Collect matching records for pagination.
 	var all []types.NonceRecord
 	q.IterateNonceRecordsByAddress(ctx, fromAddr, func(r types.NonceRecord) bool {
-		// Filter prunable records unless explicitly requested.
 		if !req.IncludePrunable && !r.PruneAfter.After(blockTime) {
 			return false
 		}
@@ -111,8 +95,6 @@ func (q queryServer) NonceRecords(
 		return false
 	})
 
-	// Manual pagination over the collected slice.
-	// We collect first because the store iterator cannot be seeked arbitrarily.
 	start, end := 0, len(all)
 	var pageRes *query.PageResponse
 
@@ -128,7 +110,7 @@ func (q queryServer) NonceRecords(
 			Total: uint64(len(all)),
 		}
 		if end < len(all) {
-			pageRes.NextKey = []byte("next") // sentinel; real impl would use a cursor
+			pageRes.NextKey = []byte("next")
 		}
 	}
 
@@ -145,22 +127,7 @@ func (q queryServer) NonceRecords(
 	}, nil
 }
 
-// ── ValidateAuthorization ─────────────────────────────────────────────────────
-
-// ValidateAuthorization is a stateless + stateful dry-run that simulates what
-// MsgTransferWithAuthorization would do without writing any state.
-//
-// Use this for pre-screening: a facilitator building a batch can call this for
-// each candidate authorization and only include ones that return valid == true.
-//
-// Checks performed (in the same order as MsgServer):
-//  1. Stateless field validation (addresses, coins, nonce size, window, chain_id).
-//  2. Time-bounds check against current block time.
-//  3. Nonce uniqueness (not already consumed in KVStore).
-//  4. Param-dependent validation (chain ID, max window, denom allowlist).
-//  5. Signature verification.
-//  6. Blocked-address check on recipient.
-//  7. Spendable balance check (not in MsgServer path but useful here).
+// ValidateAuthorization dry-runs MsgTransferWithAuthorization checks plus spendable balance.
 func (q queryServer) ValidateAuthorization(
 	ctx context.Context,
 	req *types.QueryValidateAuthorizationRequest,
@@ -185,17 +152,14 @@ func (q queryServer) ValidateAuthorization(
 		}, nil
 	}
 
-	// 1. Stateless.
 	if err := auth.ValidateBasic(); err != nil {
 		return respond(err)
 	}
 
-	// 2. Time bounds.
 	if !auth.IsActive(sdkCtx.BlockTime()) {
 		return respond(auth.TimeBoundsError(sdkCtx.BlockTime()))
 	}
 
-	// 3. Nonce uniqueness.
 	fromAddr := auth.GetFromAddress()
 	nonce, err := types.NonceFromBytes(auth.Nonce)
 	if err != nil {
@@ -206,13 +170,11 @@ func (q queryServer) ValidateAuthorization(
 			"nonce %s already consumed for %s", nonce.String(), auth.From))
 	}
 
-	// 4. Params.
 	params := q.GetParams(ctx)
 	if err := auth.ValidateWithParams(params, sdkCtx.ChainID()); err != nil {
 		return respond(err)
 	}
 
-	// 5. Signature.
 	account := q.accountKeeper.GetAccount(ctx, fromAddr)
 	if account == nil {
 		return respond(errorsmod.Wrapf(types.ErrInvalidSignature,
@@ -232,15 +194,13 @@ func (q queryServer) ValidateAuthorization(
 			"signature verification failed"))
 	}
 
-	// 6. Blocked address.
 	toAddr := auth.GetToAddress()
 	if q.bankKeeper.BlockedAddr(toAddr) {
 		return respond(errorsmod.Wrapf(types.ErrInvalidAuthorization,
 			"recipient %s is a blocked address", auth.To))
 	}
 
-	// 7. Spendable balance (informational — MsgServer relies on bank.SendCoins
-	//    to enforce this, but surfacing it here gives better UX).
+	// Spendable balance check (Msg path relies on SendCoins).
 	spendable := q.bankKeeper.SpendableCoins(ctx, fromAddr)
 	for _, coin := range auth.Coins {
 		if spendable.AmountOf(coin.Denom).LT(coin.Amount) {
@@ -253,10 +213,7 @@ func (q queryServer) ValidateAuthorization(
 	return respond(nil)
 }
 
-// ── internal helpers ──────────────────────────────────────────────────────────
-
-// parseNonceParam decodes a nonce from the query parameter string.
-// Accepts both plain hex (64 chars) and 0x-prefixed hex.
+// parseNonceParam decodes hex nonce args (optional 0x).
 func parseNonceParam(s string) (types.Nonce, error) {
 	s = strings.TrimPrefix(s, "0x")
 	b, err := hex.DecodeString(s)

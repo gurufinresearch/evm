@@ -8,17 +8,18 @@ import (
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 )
 
-// Ensure all Msg types implement sdk.Msg at compile time.
+// DefaultMaxMultiTransferItems limits batch size until params add a field.
+const DefaultMaxMultiTransferItems = 100
+
 var (
 	_ sdk.Msg = &MsgTransferWithAuthorization{}
+	_ sdk.Msg = &MsgMultiTransferWithAuthorization{}
 	_ sdk.Msg = &MsgReceiveWithAuthorization{}
 	_ sdk.Msg = &MsgCancelAuthorization{}
 	_ sdk.Msg = &MsgUpdateParams{}
 )
 
-// ── MsgTransferWithAuthorization ─────────────────────────────────────────────
-
-// NewMsgTransferWithAuthorization constructs a facilitator-submitted transfer.
+// NewMsgTransferWithAuthorization builds MsgTransferWithAuthorization.
 func NewMsgTransferWithAuthorization(
 	facilitator sdk.AccAddress,
 	authorization Authorization,
@@ -31,13 +32,7 @@ func NewMsgTransferWithAuthorization(
 	}
 }
 
-// ValidateBasic performs stateless validation:
-//   - All addresses are valid bech32.
-//   - Authorization fields are self-consistent (window ordering, non-empty coins).
-//   - Signature is present and the right length.
-//
-// Stateful checks (time bounds, nonce uniqueness, sig verification, balances)
-// are deferred to MsgServer.
+// ValidateBasic checks facilitator, authorization, and signature length.
 func (m *MsgTransferWithAuthorization) ValidateBasic() error {
 	if _, err := sdk.AccAddressFromBech32(m.Facilitator); err != nil {
 		return errorsmod.Wrapf(sdkerrors.ErrInvalidAddress,
@@ -52,16 +47,56 @@ func (m *MsgTransferWithAuthorization) ValidateBasic() error {
 	return nil
 }
 
-// GetSigners returns the facilitator as the only required tx signer.
-// The sender is authenticated via off-chain signature, not as a tx signer.
+// GetSigners returns the facilitator (sender signs off-chain).
 func (m *MsgTransferWithAuthorization) GetSigners() []sdk.AccAddress {
 	addr, _ := sdk.AccAddressFromBech32(m.Facilitator)
 	return []sdk.AccAddress{addr}
 }
 
-// ── MsgReceiveWithAuthorization ──────────────────────────────────────────────
+// NewMsgMultiTransferWithAuthorization builds MsgMultiTransferWithAuthorization.
+func NewMsgMultiTransferWithAuthorization(
+	facilitator sdk.AccAddress,
+	items []SignedAuthorization,
+) *MsgMultiTransferWithAuthorization {
+	return &MsgMultiTransferWithAuthorization{
+		Facilitator: facilitator.String(),
+		Items:       items,
+	}
+}
 
-// NewMsgReceiveWithAuthorization constructs a recipient-submitted (pull) transfer.
+// ValidateBasic checks facilitator, item count cap, and each auth/sig.
+func (m *MsgMultiTransferWithAuthorization) ValidateBasic() error {
+	if _, err := sdk.AccAddressFromBech32(m.Facilitator); err != nil {
+		return errorsmod.Wrapf(sdkerrors.ErrInvalidAddress,
+			"invalid facilitator address: %s", err)
+	}
+	if len(m.Items) == 0 {
+		return errorsmod.Wrap(sdkerrors.ErrInvalidRequest, "items must be non-empty")
+	}
+	if len(m.Items) > DefaultMaxMultiTransferItems {
+		return errorsmod.Wrapf(sdkerrors.ErrInvalidRequest,
+			"at most %d items per message, got %d",
+			DefaultMaxMultiTransferItems, len(m.Items))
+	}
+
+	for i, item := range m.Items {
+		if err := validateAuthorization(&item.Authorization); err != nil {
+			return errorsmod.Wrapf(err, "item %d", i)
+		}
+		if err := validateSignatureBytes(item.Signature); err != nil {
+			return errorsmod.Wrapf(err, "item %d", i)
+		}
+	}
+	return nil
+}
+
+// GetSigners returns the facilitator.
+func (m *MsgMultiTransferWithAuthorization) GetSigners() []sdk.AccAddress {
+	addr, _ := sdk.AccAddressFromBech32(m.Facilitator)
+	return []sdk.AccAddress{addr}
+}
+
+// NewMsgReceiveWithAuthorization builds MsgReceiveWithAuthorization.
 func NewMsgReceiveWithAuthorization(
 	receiver sdk.AccAddress,
 	authorization Authorization,
@@ -84,9 +119,7 @@ func (m *MsgReceiveWithAuthorization) ValidateBasic() error {
 		return err
 	}
 
-	// Stateless receiver == to check.
-	// The MsgServer repeats this check with parsed AccAddresses, but catching
-	// it here gives a clearer error message before any state is touched.
+	// Receiver must match authorization.to (keeper checks again).
 	toAddr, err := sdk.AccAddressFromBech32(m.Authorization.To)
 	if err != nil {
 		return errorsmod.Wrapf(sdkerrors.ErrInvalidAddress,
@@ -109,14 +142,11 @@ func (m *MsgReceiveWithAuthorization) GetSigners() []sdk.AccAddress {
 	return []sdk.AccAddress{addr}
 }
 
-// ── MsgCancelAuthorization ───────────────────────────────────────────────────
-
-// NewMsgCancelAuthorization constructs a sender-initiated nonce revocation.
-// nonce is the typed Nonce value from the Authorization being cancelled.
+// NewMsgCancelAuthorization builds MsgCancelAuthorization for the given nonce.
 func NewMsgCancelAuthorization(sender sdk.AccAddress, nonce Nonce) *MsgCancelAuthorization {
 	return &MsgCancelAuthorization{
 		Sender: sender.String(),
-		Nonce:  nonce.Bytes(), // field is []byte after casttype removal
+		Nonce:  nonce.Bytes(),
 	}
 }
 
@@ -125,8 +155,6 @@ func (m *MsgCancelAuthorization) ValidateBasic() error {
 		return errorsmod.Wrapf(sdkerrors.ErrInvalidAddress,
 			"invalid sender address: %s", err)
 	}
-	// Nonce — plain []byte. Validate length and non-zero here since
-	// casttype was removed; size enforcement is now application-level.
 	nonce, err := NonceFromBytes(m.Nonce)
 	if err != nil {
 		return errorsmod.Wrap(ErrInvalidNonce, err.Error())
@@ -143,9 +171,7 @@ func (m *MsgCancelAuthorization) GetSigners() []sdk.AccAddress {
 	return []sdk.AccAddress{addr}
 }
 
-// ── MsgUpdateParams ──────────────────────────────────────────────────────────
-
-// NewMsgUpdateParams constructs a governance params update.
+// NewMsgUpdateParams builds MsgUpdateParams.
 func NewMsgUpdateParams(authority sdk.AccAddress, params Params) *MsgUpdateParams {
 	return &MsgUpdateParams{
 		Authority: authority.String(),
@@ -166,10 +192,7 @@ func (m *MsgUpdateParams) GetSigners() []sdk.AccAddress {
 	return []sdk.AccAddress{addr}
 }
 
-// ── shared Authorization validator ───────────────────────────────────────────
-
-// validateAuthorization performs all stateless checks on an Authorization.
-// It is called by ValidateBasic of every Msg that embeds an Authorization.
+// validateAuthorization is shared ValidateBasic logic for Msgs carrying an Authorization.
 func validateAuthorization(a *Authorization) error {
 	if a == nil {
 		return errorsmod.Wrap(ErrInvalidAuthorization, "authorization cannot be nil")
@@ -200,7 +223,6 @@ func validateAuthorization(a *Authorization) error {
 		return errorsmod.Wrap(ErrInvalidAuthorization, "coins must be non-zero")
 	}
 
-	// Nonce — plain []byte after casttype removal.
 	nonce, err := NonceFromBytes(a.Nonce)
 	if err != nil {
 		return errorsmod.Wrap(ErrInvalidNonce, err.Error())
@@ -214,8 +236,6 @@ func validateAuthorization(a *Authorization) error {
 		return err
 	}
 
-	// chain_id must be present (non-empty). Value is checked against chain
-	// context in MsgServer, not here.
 	if a.ChainId == "" {
 		return errorsmod.Wrap(ErrInvalidAuthorization, "chain_id must not be empty")
 	}
@@ -223,8 +243,7 @@ func validateAuthorization(a *Authorization) error {
 	return nil
 }
 
-// validateTimeWindow checks that valid_after < valid_before.
-// The max window duration check requires Params and is done in MsgServer.
+// validateTimeWindow checks valid_after < valid_before (max window in keeper).
 func validateTimeWindow(validAfter, validBefore time.Time) error {
 	if validBefore.IsZero() {
 		return errorsmod.Wrap(ErrInvalidValidWindow, "valid_before must be set")
@@ -238,10 +257,7 @@ func validateTimeWindow(validAfter, validBefore time.Time) error {
 	return nil
 }
 
-// validateSignatureBytes checks that a raw signature byte slice is present
-// and the correct length for a compact secp256k1 signature (R || S, 64 bytes).
-// Recovery-ID variants (65 bytes) are also accepted here; the MsgServer
-// selects the right verification path.
+// validateSignatureBytes requires 64- or 65-byte secp256k1 compact signatures.
 func validateSignatureBytes(sig []byte) error {
 	if len(sig) == 0 {
 		return errorsmod.Wrap(sdkerrors.ErrTxDecode, "signature must not be empty")

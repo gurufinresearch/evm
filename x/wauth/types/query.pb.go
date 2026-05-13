@@ -104,10 +104,9 @@ func (m *QueryParamsResponse) XXX_DiscardUnknown() {
 var xxx_messageInfo_QueryParamsResponse proto.InternalMessageInfo
 
 type QueryNonceStatusRequest struct {
-	// from is the bech32 sender address that signed the authorization.
+	// from is the authorizer bech32 address.
 	From string `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
-	// nonce is the hex-encoded 32-byte nonce to check.
-	// Accepted formats: "0x…" or plain hex string.
+	// nonce is hex (with or without 0x prefix).
 	Nonce string `protobuf:"bytes,2,opt,name=nonce,proto3" json:"nonce,omitempty"`
 }
 
@@ -145,9 +144,8 @@ func (m *QueryNonceStatusRequest) XXX_DiscardUnknown() {
 var xxx_messageInfo_QueryNonceStatusRequest proto.InternalMessageInfo
 
 type QueryNonceStatusResponse struct {
-	// used is true if this nonce has already been consumed on-chain.
 	Used bool `protobuf:"varint,1,opt,name=used,proto3" json:"used,omitempty"`
-	// record is populated only when used == true.
+	// record is set when used is true.
 	Record *NonceRecord `protobuf:"bytes,2,opt,name=record,proto3" json:"record,omitempty"`
 }
 
@@ -185,10 +183,8 @@ func (m *QueryNonceStatusResponse) XXX_DiscardUnknown() {
 var xxx_messageInfo_QueryNonceStatusResponse proto.InternalMessageInfo
 
 type QueryNonceRecordsRequest struct {
-	// from is the bech32 sender address whose nonce history is requested.
 	From string `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
-	// include_prunable controls whether records past their prune_after time are
-	// included in the response. Defaults to false (active records only).
+	// include_prunable includes rows past prune_after when true.
 	IncludePrunable bool               `protobuf:"varint,2,opt,name=include_prunable,json=includePrunable,proto3" json:"include_prunable,omitempty"`
 	Pagination      *query.PageRequest `protobuf:"bytes,3,opt,name=pagination,proto3" json:"pagination,omitempty"`
 }
@@ -265,10 +261,8 @@ func (m *QueryNonceRecordsResponse) XXX_DiscardUnknown() {
 var xxx_messageInfo_QueryNonceRecordsResponse proto.InternalMessageInfo
 
 type QueryValidateAuthorizationRequest struct {
-	// authorization is the signed payload to validate.
 	Authorization Authorization `protobuf:"bytes,1,opt,name=authorization,proto3" json:"authorization"`
-	// signature is the sender's secp256k1 signature over
-	// sha256(proto_encode(authorization)).
+	// signature is the authorizer's signature over the authorization digest.
 	Signature []byte `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
 }
 
@@ -306,13 +300,10 @@ func (m *QueryValidateAuthorizationRequest) XXX_DiscardUnknown() {
 var xxx_messageInfo_QueryValidateAuthorizationRequest proto.InternalMessageInfo
 
 type QueryValidateAuthorizationResponse struct {
-	// valid is true if the authorization would be accepted at the current block.
 	Valid bool `protobuf:"varint,1,opt,name=valid,proto3" json:"valid,omitempty"`
-	// error is non-empty when valid == false, describing the rejection reason.
-	// Matches the error string that MsgTransferWithAuthorization would return.
+	// error is set when valid is false (same shape as Msg errors when possible).
 	Error string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
-	// estimated_gas is a rough estimate of the gas the corresponding Msg would
-	// consume. Useful for facilitators building batched transactions.
+	// estimated_gas is a rough Msg gas hint for relayers.
 	EstimatedGas uint64 `protobuf:"varint,3,opt,name=estimated_gas,json=estimatedGas,proto3" json:"estimated_gas,omitempty"`
 }
 
@@ -423,20 +414,13 @@ const _ = grpc.SupportPackageIsVersion4
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://godoc.org/google.golang.org/grpc#ClientConn.NewStream.
 type QueryClient interface {
-	// Params queries the module's current parameters.
+	// Params queries module parameters.
 	Params(ctx context.Context, in *QueryParamsRequest, opts ...grpc.CallOption) (*QueryParamsResponse, error)
-	// NonceStatus checks whether a specific nonce for a given sender address has
-	// already been consumed. Clients and facilitators can poll this before
-	// deciding whether to submit or retry an authorization.
+	// NonceStatus returns whether a (from, nonce) pair was consumed.
 	NonceStatus(ctx context.Context, in *QueryNonceStatusRequest, opts ...grpc.CallOption) (*QueryNonceStatusResponse, error)
-	// NonceRecords returns all consumed NonceRecords for a given sender address.
-	// Useful for wallets and explorers to display authorization history.
-	// Supports pagination to handle high-volume facilitator accounts.
+	// NonceRecords lists consumed NonceRecords for an address (paginated).
 	NonceRecords(ctx context.Context, in *QueryNonceRecordsRequest, opts ...grpc.CallOption) (*QueryNonceRecordsResponse, error)
-	// ValidateAuthorization performs a stateless + stateful dry-run of an
-	// Authorization without executing the transfer. Returns the first error that
-	// would cause the corresponding Msg to be rejected. Useful for facilitators
-	// to pre-screen authorizations before batching them into a transaction.
+	// ValidateAuthorization dry-runs Msg validation without sending coins.
 	ValidateAuthorization(ctx context.Context, in *QueryValidateAuthorizationRequest, opts ...grpc.CallOption) (*QueryValidateAuthorizationResponse, error)
 }
 
@@ -486,20 +470,13 @@ func (c *queryClient) ValidateAuthorization(ctx context.Context, in *QueryValida
 
 // QueryServer is the server API for Query service.
 type QueryServer interface {
-	// Params queries the module's current parameters.
+	// Params queries module parameters.
 	Params(context.Context, *QueryParamsRequest) (*QueryParamsResponse, error)
-	// NonceStatus checks whether a specific nonce for a given sender address has
-	// already been consumed. Clients and facilitators can poll this before
-	// deciding whether to submit or retry an authorization.
+	// NonceStatus returns whether a (from, nonce) pair was consumed.
 	NonceStatus(context.Context, *QueryNonceStatusRequest) (*QueryNonceStatusResponse, error)
-	// NonceRecords returns all consumed NonceRecords for a given sender address.
-	// Useful for wallets and explorers to display authorization history.
-	// Supports pagination to handle high-volume facilitator accounts.
+	// NonceRecords lists consumed NonceRecords for an address (paginated).
 	NonceRecords(context.Context, *QueryNonceRecordsRequest) (*QueryNonceRecordsResponse, error)
-	// ValidateAuthorization performs a stateless + stateful dry-run of an
-	// Authorization without executing the transfer. Returns the first error that
-	// would cause the corresponding Msg to be rejected. Useful for facilitators
-	// to pre-screen authorizations before batching them into a transaction.
+	// ValidateAuthorization dry-runs Msg validation without sending coins.
 	ValidateAuthorization(context.Context, *QueryValidateAuthorizationRequest) (*QueryValidateAuthorizationResponse, error)
 }
 

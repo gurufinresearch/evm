@@ -15,32 +15,15 @@ import (
 	"github.com/cosmos/evm/x/wauth/types"
 )
 
-// msgServer implements types.MsgServer.
 type msgServer struct {
 	Keeper
 }
 
-// NewMsgServer returns a types.MsgServer backed by this keeper.
 func NewMsgServer(k Keeper) types.MsgServer {
 	return &msgServer{Keeper: k}
 }
 
-// ── TransferWithAuthorization ─────────────────────────────────────────────────
-
-// TransferWithAuthorization executes a token transfer authorised by an
-// off-chain signed payload. The facilitator (tx signer) pays gas; the sender's
-// account sequence is never touched.
-//
-// Validation order (fail-fast, cheapest checks first):
-//  1. Decode and stateless-validate the Authorization.
-//  2. Check block_time ∈ [valid_after, valid_before)  — time-bounds gate.
-//  3. Check nonce not already in KVStore               — replay gate.
-//  4. Validate against module Params (chain ID, window, denoms).
-//  5. Verify sender's secp256k1 signature.
-//  6. Check recipient is not a blocked address.
-//  7. Execute bank.SendCoins.
-//  8. Write NonceRecord + prune-index entry.
-//  9. Emit EventTypeAuthorizationUsed.
+// TransferWithAuthorization settles a signed authorization (facilitator is tx signer).
 func (s msgServer) TransferWithAuthorization(
 	ctx context.Context,
 	req *types.MsgTransferWithAuthorization,
@@ -51,19 +34,15 @@ func (s msgServer) TransferWithAuthorization(
 
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 
-	// 1. Stateless validation.
 	if err := req.ValidateBasic(); err != nil {
 		return nil, err
 	}
 	auth := req.Authorization
 
-	// 2. Time-bounds gate — must run before nonce check so expired auths
-	//    are rejected without touching KVStore state.
 	if !auth.IsActive(sdkCtx.BlockTime()) {
 		return nil, auth.TimeBoundsError(sdkCtx.BlockTime())
 	}
 
-	// 3. Replay gate — O(1) KVStore Has.
 	fromAddr := auth.GetFromAddress()
 	nonce, err := types.NonceFromBytes(auth.Nonce)
 	if err != nil {
@@ -75,34 +54,28 @@ func (s msgServer) TransferWithAuthorization(
 			nonce.String(), auth.From)
 	}
 
-	// 4. Param-dependent validation (chain ID, max window, denom allowlist).
 	params := s.GetParams(ctx)
 	if err := auth.ValidateWithParams(params, sdkCtx.ChainID()); err != nil {
 		return nil, err
 	}
 
-	// 5. Signature verification.
 	if err := s.verifySenderSignature(ctx, auth, req.Signature); err != nil {
 		return nil, err
 	}
 
-	// 6. Blocked-address guard.
 	toAddr := auth.GetToAddress()
 	if s.bankKeeper.BlockedAddr(toAddr) {
 		return nil, errorsmod.Wrapf(sdkerrors.ErrUnauthorized,
 			"recipient address %s is blocked from receiving funds", auth.To)
 	}
 
-	// 7. Execute the transfer.
 	if err := s.bankKeeper.SendCoins(ctx, fromAddr, toAddr, auth.Coins); err != nil {
 		return nil, errorsmod.Wrap(err, "bank.SendCoins failed")
 	}
 
-	// 8. Commit nonce consumption.
 	record := s.NewNonceRecord(ctx, auth)
 	s.SetNonceRecord(ctx, fromAddr, nonce, record)
 
-	// 9. Emit event.
 	sdkCtx.EventManager().EmitEvent(sdk.NewEvent(
 		types.EventTypeAuthorizationUsed,
 		sdk.NewAttribute(types.AttributeKeyFrom, auth.From),
@@ -120,15 +93,103 @@ func (s msgServer) TransferWithAuthorization(
 	}, nil
 }
 
-// ── ReceiveWithAuthorization ──────────────────────────────────────────────────
+// MultiTransferWithAuthorization runs a batch: each item is validated and executed
+// separately; failures are reported in the response without failing the message.
+func (s msgServer) MultiTransferWithAuthorization(
+	ctx context.Context,
+	req *types.MsgMultiTransferWithAuthorization,
+) (*types.MsgMultiTransferWithAuthorizationResponse, error) {
+	if req == nil {
+		return nil, errorsmod.Wrap(sdkerrors.ErrInvalidRequest, "nil request")
+	}
 
-// ReceiveWithAuthorization is the pull variant: the *recipient* submits the tx.
-// The MsgServer enforces tx.signer == authorization.To before all other checks,
-// preventing front-running by third parties.
-//
-// Validation order mirrors TransferWithAuthorization with one extra step at top:
-//  0. Enforce receiver == authorization.To.
-//     1–9. Identical to TransferWithAuthorization.
+	sdkCtx := sdk.UnwrapSDKContext(ctx)
+
+	if err := req.ValidateBasic(); err != nil {
+		return nil, err
+	}
+
+	params := s.GetParams(ctx)
+	chainID := sdkCtx.ChainID()
+	blockTime := sdkCtx.BlockTime()
+
+	results := make([]types.SignedAuthorization, 0, len(req.Items))
+	var successCount uint32
+
+	for idx := range req.Items {
+		item := req.Items[idx]
+		sigCopy := append([]byte(nil), item.Signature...)
+
+		out := types.SignedAuthorization{
+			Authorization: item.Authorization,
+			Signature:     sigCopy,
+			Success:       false,
+			Error:         "",
+		}
+
+		err := func() error {
+			auth := item.Authorization
+			if err := auth.ValidateBasic(); err != nil {
+				return errorsmod.Wrapf(err, "item %d", idx)
+			}
+			if !auth.IsActive(blockTime) {
+				return errorsmod.Wrapf(auth.TimeBoundsError(blockTime), "item %d", idx)
+			}
+			fromAddr := auth.GetFromAddress()
+			nonce, err := types.NonceFromBytes(auth.Nonce)
+			if err != nil {
+				return errorsmod.Wrapf(types.ErrInvalidNonce, "item %d: %s", idx, err.Error())
+			}
+			if s.HasNonce(ctx, fromAddr, nonce) {
+				return errorsmod.Wrapf(types.ErrNonceAlreadyUsed,
+					"item %d: nonce %s already consumed for sender %s",
+					idx, nonce.String(), auth.From)
+			}
+			if err := auth.ValidateWithParams(params, chainID); err != nil {
+				return errorsmod.Wrapf(err, "item %d", idx)
+			}
+			if err := s.verifySenderSignature(ctx, auth, item.Signature); err != nil {
+				return errorsmod.Wrapf(err, "item %d", idx)
+			}
+			toAddr := auth.GetToAddress()
+			if s.bankKeeper.BlockedAddr(toAddr) {
+				return errorsmod.Wrapf(sdkerrors.ErrUnauthorized,
+					"item %d: recipient address %s is blocked from receiving funds", idx, auth.To)
+			}
+			if err := s.bankKeeper.SendCoins(ctx, fromAddr, toAddr, auth.Coins); err != nil {
+				return errorsmod.Wrapf(err, "item %d: bank.SendCoins", idx)
+			}
+			record := s.NewNonceRecord(ctx, auth)
+			s.SetNonceRecord(ctx, fromAddr, nonce, record)
+
+			sdkCtx.EventManager().EmitEvent(sdk.NewEvent(
+				types.EventTypeAuthorizationUsed,
+				sdk.NewAttribute(types.AttributeKeyFrom, auth.From),
+				sdk.NewAttribute(types.AttributeKeyTo, auth.To),
+				sdk.NewAttribute(types.AttributeKeyNonce, nonce.String()),
+				sdk.NewAttribute(types.AttributeKeyCoins, auth.Coins.String()),
+				sdk.NewAttribute(types.AttributeKeyFacilitator, req.Facilitator),
+				sdk.NewAttribute(types.AttributeKeyValidBefore, auth.ValidBefore.UTC().Format("2006-01-02T15:04:05Z")),
+			))
+			return nil
+		}()
+
+		if err != nil {
+			out.Error = err.Error()
+		} else {
+			out.Success = true
+			successCount++
+		}
+		results = append(results, out)
+	}
+
+	return &types.MsgMultiTransferWithAuthorizationResponse{
+		SuccessCount: successCount,
+		Results:      results,
+	}, nil
+}
+
+// ReceiveWithAuthorization is the recipient-signed pull flow.
 func (s msgServer) ReceiveWithAuthorization(
 	ctx context.Context,
 	req *types.MsgReceiveWithAuthorization,
@@ -139,18 +200,15 @@ func (s msgServer) ReceiveWithAuthorization(
 
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 
-	// 0 + 1. Stateless validation including receiver == to check.
 	if err := req.ValidateBasic(); err != nil {
 		return nil, err
 	}
 	auth := req.Authorization
 
-	// 2. Time bounds.
 	if !auth.IsActive(sdkCtx.BlockTime()) {
 		return nil, auth.TimeBoundsError(sdkCtx.BlockTime())
 	}
 
-	// 3. Replay gate.
 	fromAddr := auth.GetFromAddress()
 	nonce, err := types.NonceFromBytes(auth.Nonce)
 	if err != nil {
@@ -162,35 +220,28 @@ func (s msgServer) ReceiveWithAuthorization(
 			nonce.String(), auth.From)
 	}
 
-	// 4. Param validation.
 	params := s.GetParams(ctx)
 	if err := auth.ValidateWithParams(params, sdkCtx.ChainID()); err != nil {
 		return nil, err
 	}
 
-	// 5. Signature.
 	if err := s.verifySenderSignature(ctx, auth, req.Signature); err != nil {
 		return nil, err
 	}
 
-	// 6. Blocked address — recipient is the tx signer so this check is less
-	//    likely to fire, but module accounts could still be caught here.
 	toAddr := auth.GetToAddress()
 	if s.bankKeeper.BlockedAddr(toAddr) {
 		return nil, errorsmod.Wrapf(sdkerrors.ErrUnauthorized,
 			"recipient address %s is blocked", auth.To)
 	}
 
-	// 7. Transfer.
 	if err := s.bankKeeper.SendCoins(ctx, fromAddr, toAddr, auth.Coins); err != nil {
 		return nil, errorsmod.Wrap(err, "bank.SendCoins failed")
 	}
 
-	// 8. Record.
 	record := s.NewNonceRecord(ctx, auth)
 	s.SetNonceRecord(ctx, fromAddr, nonce, record)
 
-	// 9. Event.
 	sdkCtx.EventManager().EmitEvent(sdk.NewEvent(
 		types.EventTypeAuthorizationUsed,
 		sdk.NewAttribute(types.AttributeKeyFrom, auth.From),
@@ -207,19 +258,7 @@ func (s msgServer) ReceiveWithAuthorization(
 	}, nil
 }
 
-// ── CancelAuthorization ───────────────────────────────────────────────────────
-
-// CancelAuthorization lets a sender mark a nonce as consumed without executing
-// a transfer. Any facilitator holding the corresponding signed Authorization
-// will be unable to submit it after this call.
-//
-// The sender must be the tx signer — their account sequence is incremented once,
-// which is the expected cost of revocation.
-//
-// Design: CancelAuthorization intentionally does NOT require the full
-// Authorization struct — only the nonce is needed. This prevents a race
-// condition where a facilitator could front-run a cancel by submitting the
-// authorization in the same block.
+// CancelAuthorization records a nonce as used without a transfer (sender signs tx).
 func (s msgServer) CancelAuthorization(
 	ctx context.Context,
 	req *types.MsgCancelAuthorization,
@@ -243,18 +282,12 @@ func (s msgServer) CancelAuthorization(
 		return nil, errorsmod.Wrap(types.ErrInvalidNonce, err.Error())
 	}
 
-	// If the nonce was already consumed (by a transfer or prior cancel), this
-	// is a no-op from a security standpoint. We return ErrCancelNonceNotFound
-	// so clients can distinguish "cancel succeeded" from "nonce was already used".
-	// Note: HasNonce checks for any consumption, not just cancellations.
 	if s.HasNonce(ctx, senderAddr, nonce) {
 		return nil, errorsmod.Wrapf(types.ErrNonceAlreadyUsed,
 			"nonce %s is already consumed for sender %s — nothing to cancel",
 			nonce.String(), req.Sender)
 	}
 
-	// Build a cancel record. Since we don't have the original Authorization,
-	// we use the max valid window to compute a conservative prune_after.
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 	params := s.GetParams(ctx)
 
@@ -280,10 +313,7 @@ func (s msgServer) CancelAuthorization(
 	}, nil
 }
 
-// ── UpdateParams ──────────────────────────────────────────────────────────────
-
-// UpdateParams is governance-gated. Only the governance module account
-// (stored as k.authority) may submit this message.
+// UpdateParams updates module params (authority must match keeper.authority).
 func (s msgServer) UpdateParams(
 	ctx context.Context,
 	req *types.MsgUpdateParams,
@@ -313,15 +343,7 @@ func (s msgServer) UpdateParams(
 	return &types.MsgUpdateParamsResponse{}, nil
 }
 
-// ── Internal helpers ──────────────────────────────────────────────────────────
-
-// verifySenderSignature retrieves the sender's public key from x/auth and
-// verifies the signature over AuthorizationSignBytes(auth).
-//
-// Fails if:
-//   - the sender account does not exist
-//   - the account has no public key registered (has never sent a tx)
-//   - the signature does not verify
+// verifySenderSignature checks the auth signature against the from account pubkey.
 func (s msgServer) verifySenderSignature(
 	ctx context.Context,
 	auth types.Authorization,
@@ -347,19 +369,23 @@ func (s msgServer) verifySenderSignature(
 			fmt.Sprintf("failed to compute signing digest: %v", err))
 	}
 
-	// eth_secp256k1 verification (go-ethereum) rejects high-S (EIP-2). Normalize
-	// compact R||S so clients are not required to low-S encode off-chain.
-	sigForVerify := append([]byte(nil), sig...)
-	if len(sigForVerify) == 65 {
-		sigForVerify = sigForVerify[:64]
-	}
-	sigForVerify = ethsecp256k1.NormalizeCompactSignature(sigForVerify)
-
-	if !pubKey.VerifySignature(digest, sigForVerify) {
+	sigForVerify := ethsecp256k1.PrepareCompactSignature(sig)
+	if len(sigForVerify) != 64 {
 		return errorsmod.Wrapf(types.ErrInvalidSignature,
-			"signature verification failed for sender %s (nonce %s)",
-			auth.From, hex.EncodeToString(auth.Nonce))
+			"invalid signature length for sender %s (nonce %s): want 64 or 65 bytes, got %d",
+			auth.From, hex.EncodeToString(auth.Nonce), len(sig))
 	}
 
-	return nil
+	if pubKey.VerifySignature(digest, sigForVerify) {
+		return nil
+	}
+
+	if ethPub, ok := pubKey.(*ethsecp256k1.PubKey); ok &&
+		ethsecp256k1.VerifyPersonalSign(ethPub.Key, digest, sigForVerify) {
+		return nil
+	}
+
+	return errorsmod.Wrapf(types.ErrInvalidSignature,
+		"signature verification failed for sender %s (nonce %s)",
+		auth.From, hex.EncodeToString(auth.Nonce))
 }

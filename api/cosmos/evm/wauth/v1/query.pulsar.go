@@ -4007,10 +4007,9 @@ type QueryNonceStatusRequest struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	// from is the bech32 sender address that signed the authorization.
+	// from is the authorizer bech32 address.
 	From string `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
-	// nonce is the hex-encoded 32-byte nonce to check.
-	// Accepted formats: "0x…" or plain hex string.
+	// nonce is hex (with or without 0x prefix).
 	Nonce string `protobuf:"bytes,2,opt,name=nonce,proto3" json:"nonce,omitempty"`
 }
 
@@ -4053,9 +4052,8 @@ type QueryNonceStatusResponse struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	// used is true if this nonce has already been consumed on-chain.
 	Used bool `protobuf:"varint,1,opt,name=used,proto3" json:"used,omitempty"`
-	// record is populated only when used == true.
+	// record is set when used is true.
 	Record *NonceRecord `protobuf:"bytes,2,opt,name=record,proto3" json:"record,omitempty"`
 }
 
@@ -4098,10 +4096,8 @@ type QueryNonceRecordsRequest struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	// from is the bech32 sender address whose nonce history is requested.
 	From string `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
-	// include_prunable controls whether records past their prune_after time are
-	// included in the response. Defaults to false (active records only).
+	// include_prunable includes rows past prune_after when true.
 	IncludePrunable bool                 `protobuf:"varint,2,opt,name=include_prunable,json=includePrunable,proto3" json:"include_prunable,omitempty"`
 	Pagination      *v1beta1.PageRequest `protobuf:"bytes,3,opt,name=pagination,proto3" json:"pagination,omitempty"`
 }
@@ -4195,10 +4191,8 @@ type QueryValidateAuthorizationRequest struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	// authorization is the signed payload to validate.
 	Authorization *Authorization `protobuf:"bytes,1,opt,name=authorization,proto3" json:"authorization,omitempty"`
-	// signature is the sender's secp256k1 signature over
-	// sha256(proto_encode(authorization)).
+	// signature is the authorizer's signature over the authorization digest.
 	Signature []byte `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
 }
 
@@ -4241,13 +4235,10 @@ type QueryValidateAuthorizationResponse struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	// valid is true if the authorization would be accepted at the current block.
 	Valid bool `protobuf:"varint,1,opt,name=valid,proto3" json:"valid,omitempty"`
-	// error is non-empty when valid == false, describing the rejection reason.
-	// Matches the error string that MsgTransferWithAuthorization would return.
+	// error is set when valid is false (same shape as Msg errors when possible).
 	Error string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
-	// estimated_gas is a rough estimate of the gas the corresponding Msg would
-	// consume. Useful for facilitators building batched transactions.
+	// estimated_gas is a rough Msg gas hint for relayers.
 	EstimatedGas uint64 `protobuf:"varint,3,opt,name=estimated_gas,json=estimatedGas,proto3" json:"estimated_gas,omitempty"`
 }
 

@@ -600,21 +600,14 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// GenesisState defines the wauth module's genesis state.
-//
-// On chain start, nonce_records allows restoring previously consumed nonces
-// (e.g. after an upgrade or state export-import) so that no authorization
-// can be replayed across a restart.
+// GenesisState defines the wauth module genesis export/import shape.
 type GenesisState struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	// params holds the module's configurable parameters.
 	Params *Params `protobuf:"bytes,1,opt,name=params,proto3" json:"params,omitempty"`
-	// nonce_records is the set of already-consumed nonces being exported.
-	// Only records whose prune_after is still in the future need to be included;
-	// expired records may be omitted to keep genesis size bounded.
+	// nonce_records restores consumed nonces after export/import or upgrades.
 	NonceRecords []*NonceRecord `protobuf:"bytes,2,rep,name=nonce_records,json=nonceRecords,proto3" json:"nonce_records,omitempty"`
 }
 

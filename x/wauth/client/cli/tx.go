@@ -18,24 +18,21 @@ import (
 	"github.com/cosmos/evm/x/wauth/types"
 )
 
-// ── Flag name constants ───────────────────────────────────────────────────────
-
 const (
-	flagFromAddr    = "from-addr"     // bech32 sender address in the Authorization
-	flagTo          = "to"            // bech32 recipient address
-	flagCoins       = "coins"         // sdk.Coins string e.g. "1000uatom"
-	flagNonce       = "nonce"         // hex-encoded 32-byte nonce
-	flagValidAfter  = "valid-after"   // RFC3339, optional lower time bound
-	flagValidBefore = "valid-before"  // RFC3339, required upper time bound
-	flagAuthChainID = "auth-chain-id" // chain_id embedded in the signed payload
-	flagAuthMemo    = "auth-memo"     // optional memo (excluded from signed digest)
-	flagSignature   = "signature"     // hex-encoded 64/65-byte secp256k1 sig
-	flagAuthFile    = "auth-file"     // path to JSON auth+sig file
+	flagFromAddr      = "from-addr"
+	flagTo            = "to"
+	flagCoins         = "coins"
+	flagNonce         = "nonce"
+	flagValidAfter    = "valid-after"
+	flagValidBefore   = "valid-before"
+	flagAuthChainID   = "auth-chain-id"
+	flagAuthMemo      = "auth-memo"
+	flagSignature     = "signature"
+	flagAuthFile      = "auth-file"
+	flagBatchFile     = "batch-file"
 )
 
-// ── Shared auth-file schema ───────────────────────────────────────────────────
-
-// authorizationFile is the JSON schema accepted by --auth-file.
+// authorizationFile is the JSON shape for --auth-file.
 //
 //	{
 //	  "from":         "cosmos1...",
@@ -60,19 +57,13 @@ type authorizationFile struct {
 	Signature   string `json:"signature"`
 }
 
-// ── Shared parsing helpers ────────────────────────────────────────────────────
-
-// resolveAuthorizationInput returns (Authorization, signature, error) by
-// reading --auth-file when provided, otherwise falling back to inline flags.
-// --auth-file takes precedence when both are supplied.
+// resolveAuthorizationInput reads --auth-file or inline flags into auth+sig.
 func resolveAuthorizationInput(cmd *cobra.Command) (types.Authorization, []byte, error) {
 	path, _ := cmd.Flags().GetString(flagAuthFile)
 	if path != "" {
 		return parseAuthFile(path)
 	}
 
-	// Inline path — enforce required flags manually since Cobra cannot
-	// conditionally mark flags required when --auth-file is an alternative.
 	required := []string{flagFromAddr, flagTo, flagCoins, flagNonce, flagValidBefore, flagAuthChainID, flagSignature}
 	for _, f := range required {
 		v, _ := cmd.Flags().GetString(f)
@@ -112,14 +103,10 @@ func parseAuthFile(path string) (types.Authorization, []byte, error) {
 		af.ValidAfter, af.ValidBefore, af.ChainID, af.Memo, af.Signature)
 }
 
-// buildAuthorization is the single construction path shared by both file-based
-// and inline-flag input. Every field is validated individually so CLI users
-// receive a targeted error message.
 func buildAuthorization(
 	fromStr, toStr, coinsStr, nonceStr,
 	validAfterStr, validBeforeStr, chainID, memo, sigStr string,
 ) (types.Authorization, []byte, error) {
-	// Addresses.
 	fromAddr, err := sdk.AccAddressFromBech32(fromStr)
 	if err != nil {
 		return types.Authorization{}, nil, fmt.Errorf("invalid from address %q: %w", fromStr, err)
@@ -129,7 +116,6 @@ func buildAuthorization(
 		return types.Authorization{}, nil, fmt.Errorf("invalid to address %q: %w", toStr, err)
 	}
 
-	// Coins.
 	coins, err := sdk.ParseCoinsNormalized(coinsStr)
 	if err != nil {
 		return types.Authorization{}, nil, fmt.Errorf("invalid coins %q: %w", coinsStr, err)
@@ -138,13 +124,11 @@ func buildAuthorization(
 		return types.Authorization{}, nil, fmt.Errorf("coins must be non-zero")
 	}
 
-	// Nonce.
 	nonce, err := types.NonceFromHex(nonceStr)
 	if err != nil {
 		return types.Authorization{}, nil, fmt.Errorf("invalid nonce %q: %w", nonceStr, err)
 	}
 
-	// Timestamps.
 	var validAfter time.Time
 	if validAfterStr != "" {
 		validAfter, err = time.Parse(time.RFC3339, validAfterStr)
@@ -163,12 +147,10 @@ func buildAuthorization(
 			"invalid --valid-before %q (expected RFC3339): %w", validBeforeStr, err)
 	}
 
-	// chain_id.
 	if strings.TrimSpace(chainID) == "" {
 		return types.Authorization{}, nil, fmt.Errorf("chain_id must not be empty")
 	}
 
-	// Signature.
 	sig, err := decodeHexSig(sigStr)
 	if err != nil {
 		return types.Authorization{}, nil, fmt.Errorf("invalid signature: %w", err)
@@ -180,8 +162,36 @@ func buildAuthorization(
 	return auth, sig, nil
 }
 
-// decodeHexSig decodes a hex string (optionally 0x-prefixed) into a signature
-// byte slice. Accepts 64-byte (compact R||S) or 65-byte (with recovery ID).
+// parseBatchAuthorizationFile reads a JSON array of authorizationFile values.
+func parseBatchAuthorizationFile(path string) ([]types.SignedAuthorization, error) {
+	bz, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading batch file %q: %w", path, err)
+	}
+	var arr []authorizationFile
+	if err := json.Unmarshal(bz, &arr); err != nil {
+		return nil, fmt.Errorf(
+			"parsing batch file %q (expected a JSON array of authorizations): %w", path, err)
+	}
+	if len(arr) == 0 {
+		return nil, fmt.Errorf("batch file %q: empty array", path)
+	}
+	out := make([]types.SignedAuthorization, 0, len(arr))
+	for i, af := range arr {
+		auth, sig, err := buildAuthorization(af.From, af.To, af.Coins, af.Nonce,
+			af.ValidAfter, af.ValidBefore, af.ChainID, af.Memo, af.Signature)
+		if err != nil {
+			return nil, fmt.Errorf("batch item %d: %w", i, err)
+		}
+		out = append(out, types.SignedAuthorization{
+			Authorization: auth,
+			Signature:     sig,
+		})
+	}
+	return out, nil
+}
+
+// decodeHexSig decodes a 64- or 65-byte secp256k1 signature from hex.
 func decodeHexSig(s string) ([]byte, error) {
 	if s == "" {
 		return nil, fmt.Errorf("signature is empty")
@@ -196,8 +206,6 @@ func decodeHexSig(s string) ([]byte, error) {
 	return bz, nil
 }
 
-// addAuthorizationFlags attaches all authorization-related flags to cmd.
-// These are shared by transfer, receive, and validate commands.
 func addAuthorizationFlags(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.String(flagAuthFile, "", "Path to a JSON file containing the authorization and signature (alternative to inline flags)")
@@ -212,13 +220,7 @@ func addAuthorizationFlags(cmd *cobra.Command) {
 	f.String(flagSignature, "", "Hex-encoded secp256k1 signature (64 or 65 bytes)")
 }
 
-// ── CmdTransferWithAuthorization ─────────────────────────────────────────────
-
-// CmdTransferWithAuthorization allows a facilitator to submit a transfer on
-// behalf of a sender who signed an Authorization off-chain.
-//
-// The facilitator (--from) pays gas. The sender's account sequence is not
-// touched. Multiple Msgs may be packed into a single sdk.Tx.
+// CmdTransferWithAuthorization returns the transfer tx command.
 func CmdTransferWithAuthorization() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "transfer",
@@ -270,13 +272,55 @@ Provide the authorization via --auth-file (JSON) or the inline flags below.`,
 	return cmd
 }
 
-// ── CmdReceiveWithAuthorization ───────────────────────────────────────────────
+// CmdMultiTransferWithAuthorization returns the multi-transfer tx command.
+func CmdMultiTransferWithAuthorization() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "multi-transfer",
+		Short: "Submit multiple transfers authorised by off-chain signed payloads (single tx)",
+		Long: `Submit MsgMultiTransferWithAuthorization.
 
-// CmdReceiveWithAuthorization allows the *recipient* to pull funds by
-// submitting a signed authorization from the sender.
-//
-// The tx signer (--from) must equal authorization.To — the MsgServer enforces
-// this, preventing front-running by third parties.
+The facilitator (--from) pays gas once for the whole batch. Each array element
+must match the JSON shape used with "transfer --auth-file" (from, to, coins,
+nonce, valid_before, chain_id, signature, etc.). Each item is executed
+independently; check the tx result message for success_count and per-item
+results (success and error fields).`,
+		Args: cobra.NoArgs,
+		Example: `  # batch.json is a JSON array: [ { ... }, { ... } ]
+  evmd tx wauth multi-transfer \
+    --batch-file ./batch.json \
+    --from facilitator`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clientCtx, err := client.GetClientTxContext(cmd)
+			if err != nil {
+				return err
+			}
+
+			path, _ := cmd.Flags().GetString(flagBatchFile)
+			if path == "" {
+				return fmt.Errorf("--%s is required", flagBatchFile)
+			}
+
+			items, err := parseBatchAuthorizationFile(path)
+			if err != nil {
+				return err
+			}
+
+			msg := types.NewMsgMultiTransferWithAuthorization(clientCtx.GetFromAddress(), items)
+			if err := msg.ValidateBasic(); err != nil {
+				return err
+			}
+
+			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), msg)
+		},
+	}
+
+	cmd.Flags().String(flagBatchFile, "", "JSON file: array of signed authorizations (same schema as transfer --auth-file, repeated)")
+	_ = cmd.MarkFlagRequired(flagBatchFile)
+	flags.AddTxFlagsToCmd(cmd)
+	return cmd
+}
+
+// CmdReceiveWithAuthorization returns the receive (pull) tx command.
 func CmdReceiveWithAuthorization() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "receive",
@@ -320,10 +364,7 @@ This prevents third-party front-running on explicit-delivery transfers.`,
 	return cmd
 }
 
-// ── CmdCancelAuthorization ────────────────────────────────────────────────────
-
-// CmdCancelAuthorization lets the original sender invalidate a nonce before
-// a facilitator can use it. The tx signer must be the authorization sender.
+// CmdCancelAuthorization returns the cancel tx command.
 func CmdCancelAuthorization() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cancel",
@@ -365,19 +406,7 @@ The --from signer must be the original authorization sender.`,
 	return cmd
 }
 
-// ── CmdUpdateParams ───────────────────────────────────────────────────────────
-
-// CmdUpdateParams submits a governance MsgUpdateParams.
-// The tx signer must be the governance module authority address.
-// Parameters are read from a JSON file.
-//
-// params.json example:
-//
-//	{
-//	  "max_valid_window_seconds": 7200,
-//	  "nonce_prune_grace_period_seconds": 600,
-//	  "enabled_denoms": ["uatom"]
-//	}
+// CmdUpdateParams returns the governance params-update tx command.
 func CmdUpdateParams() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "update-params [params-file]",
@@ -415,9 +444,6 @@ PARAMS_FILE is a path to a JSON file with the new parameters.`,
 	return cmd
 }
 
-// ── parseParamsFile ───────────────────────────────────────────────────────────
-
-// parseParamsFile reads a JSON params file and returns a validated Params.
 func parseParamsFile(path string) (types.Params, error) {
 	bz, err := os.ReadFile(path)
 	if err != nil {

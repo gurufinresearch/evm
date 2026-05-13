@@ -19,33 +19,29 @@ import (
 const _ = grpc.SupportPackageIsVersion7
 
 const (
-	Msg_TransferWithAuthorization_FullMethodName = "/cosmos.evm.wauth.v1.Msg/TransferWithAuthorization"
-	Msg_ReceiveWithAuthorization_FullMethodName  = "/cosmos.evm.wauth.v1.Msg/ReceiveWithAuthorization"
-	Msg_CancelAuthorization_FullMethodName       = "/cosmos.evm.wauth.v1.Msg/CancelAuthorization"
-	Msg_UpdateParams_FullMethodName              = "/cosmos.evm.wauth.v1.Msg/UpdateParams"
+	Msg_TransferWithAuthorization_FullMethodName      = "/cosmos.evm.wauth.v1.Msg/TransferWithAuthorization"
+	Msg_MultiTransferWithAuthorization_FullMethodName = "/cosmos.evm.wauth.v1.Msg/MultiTransferWithAuthorization"
+	Msg_ReceiveWithAuthorization_FullMethodName       = "/cosmos.evm.wauth.v1.Msg/ReceiveWithAuthorization"
+	Msg_CancelAuthorization_FullMethodName            = "/cosmos.evm.wauth.v1.Msg/CancelAuthorization"
+	Msg_UpdateParams_FullMethodName                   = "/cosmos.evm.wauth.v1.Msg/UpdateParams"
 )
 
 // MsgClient is the client API for Msg service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type MsgClient interface {
-	// TransferWithAuthorization allows any facilitator to execute a token
-	// transfer on behalf of a sender who signed an Authorization off-chain.
-	// The facilitator pays gas. The sender's account sequence is not touched.
-	// Multiple Msgs of this type may be packed into a single sdk.Tx to amortize
-	// the facilitator's sequence increment across many authorizations.
+	// TransferWithAuthorization runs bank.SendCoins using an off-chain signed
+	// Authorization; facilitator pays gas and signs the tx.
 	TransferWithAuthorization(ctx context.Context, in *MsgTransferWithAuthorization, opts ...grpc.CallOption) (*MsgTransferWithAuthorizationResponse, error)
-	// ReceiveWithAuthorization is a pull variant: the *recipient* submits the
-	// transaction, proving they have the signed authorization from the sender.
-	// The tx signer (and gas payer) must equal authorization.to.
-	// Prevents front-running by third parties on explicit delivery.
+	// MultiTransferWithAuthorization runs several transfers in one tx; facilitator
+	// signs once. Each item succeeds or fails independently.
+	MultiTransferWithAuthorization(ctx context.Context, in *MsgMultiTransferWithAuthorization, opts ...grpc.CallOption) (*MsgMultiTransferWithAuthorizationResponse, error)
+	// ReceiveWithAuthorization is the pull flow: the recipient submits the tx
+	// and must be authorization.to.
 	ReceiveWithAuthorization(ctx context.Context, in *MsgReceiveWithAuthorization, opts ...grpc.CallOption) (*MsgReceiveWithAuthorizationResponse, error)
-	// CancelAuthorization lets a sender invalidate a previously signed
-	// Authorization before it is used, by marking its nonce as consumed without
-	// executing a transfer. Sender must sign this transaction.
+	// CancelAuthorization marks a nonce used without transferring; sender signs.
 	CancelAuthorization(ctx context.Context, in *MsgCancelAuthorization, opts ...grpc.CallOption) (*MsgCancelAuthorizationResponse, error)
-	// UpdateParams is a governance-gated message to update the module parameters.
-	// authority must be the governance module account address.
+	// UpdateParams updates module params via governance authority.
 	UpdateParams(ctx context.Context, in *MsgUpdateParams, opts ...grpc.CallOption) (*MsgUpdateParamsResponse, error)
 }
 
@@ -60,6 +56,15 @@ func NewMsgClient(cc grpc.ClientConnInterface) MsgClient {
 func (c *msgClient) TransferWithAuthorization(ctx context.Context, in *MsgTransferWithAuthorization, opts ...grpc.CallOption) (*MsgTransferWithAuthorizationResponse, error) {
 	out := new(MsgTransferWithAuthorizationResponse)
 	err := c.cc.Invoke(ctx, Msg_TransferWithAuthorization_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) MultiTransferWithAuthorization(ctx context.Context, in *MsgMultiTransferWithAuthorization, opts ...grpc.CallOption) (*MsgMultiTransferWithAuthorizationResponse, error) {
+	out := new(MsgMultiTransferWithAuthorizationResponse)
+	err := c.cc.Invoke(ctx, Msg_MultiTransferWithAuthorization_FullMethodName, in, out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -97,23 +102,18 @@ func (c *msgClient) UpdateParams(ctx context.Context, in *MsgUpdateParams, opts 
 // All implementations must embed UnimplementedMsgServer
 // for forward compatibility
 type MsgServer interface {
-	// TransferWithAuthorization allows any facilitator to execute a token
-	// transfer on behalf of a sender who signed an Authorization off-chain.
-	// The facilitator pays gas. The sender's account sequence is not touched.
-	// Multiple Msgs of this type may be packed into a single sdk.Tx to amortize
-	// the facilitator's sequence increment across many authorizations.
+	// TransferWithAuthorization runs bank.SendCoins using an off-chain signed
+	// Authorization; facilitator pays gas and signs the tx.
 	TransferWithAuthorization(context.Context, *MsgTransferWithAuthorization) (*MsgTransferWithAuthorizationResponse, error)
-	// ReceiveWithAuthorization is a pull variant: the *recipient* submits the
-	// transaction, proving they have the signed authorization from the sender.
-	// The tx signer (and gas payer) must equal authorization.to.
-	// Prevents front-running by third parties on explicit delivery.
+	// MultiTransferWithAuthorization runs several transfers in one tx; facilitator
+	// signs once. Each item succeeds or fails independently.
+	MultiTransferWithAuthorization(context.Context, *MsgMultiTransferWithAuthorization) (*MsgMultiTransferWithAuthorizationResponse, error)
+	// ReceiveWithAuthorization is the pull flow: the recipient submits the tx
+	// and must be authorization.to.
 	ReceiveWithAuthorization(context.Context, *MsgReceiveWithAuthorization) (*MsgReceiveWithAuthorizationResponse, error)
-	// CancelAuthorization lets a sender invalidate a previously signed
-	// Authorization before it is used, by marking its nonce as consumed without
-	// executing a transfer. Sender must sign this transaction.
+	// CancelAuthorization marks a nonce used without transferring; sender signs.
 	CancelAuthorization(context.Context, *MsgCancelAuthorization) (*MsgCancelAuthorizationResponse, error)
-	// UpdateParams is a governance-gated message to update the module parameters.
-	// authority must be the governance module account address.
+	// UpdateParams updates module params via governance authority.
 	UpdateParams(context.Context, *MsgUpdateParams) (*MsgUpdateParamsResponse, error)
 	mustEmbedUnimplementedMsgServer()
 }
@@ -124,6 +124,9 @@ type UnimplementedMsgServer struct {
 
 func (UnimplementedMsgServer) TransferWithAuthorization(context.Context, *MsgTransferWithAuthorization) (*MsgTransferWithAuthorizationResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method TransferWithAuthorization not implemented")
+}
+func (UnimplementedMsgServer) MultiTransferWithAuthorization(context.Context, *MsgMultiTransferWithAuthorization) (*MsgMultiTransferWithAuthorizationResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method MultiTransferWithAuthorization not implemented")
 }
 func (UnimplementedMsgServer) ReceiveWithAuthorization(context.Context, *MsgReceiveWithAuthorization) (*MsgReceiveWithAuthorizationResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ReceiveWithAuthorization not implemented")
@@ -161,6 +164,24 @@ func _Msg_TransferWithAuthorization_Handler(srv interface{}, ctx context.Context
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(MsgServer).TransferWithAuthorization(ctx, req.(*MsgTransferWithAuthorization))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_MultiTransferWithAuthorization_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgMultiTransferWithAuthorization)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).MultiTransferWithAuthorization(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Msg_MultiTransferWithAuthorization_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).MultiTransferWithAuthorization(ctx, req.(*MsgMultiTransferWithAuthorization))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -229,6 +250,10 @@ var Msg_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "TransferWithAuthorization",
 			Handler:    _Msg_TransferWithAuthorization_Handler,
+		},
+		{
+			MethodName: "MultiTransferWithAuthorization",
+			Handler:    _Msg_MultiTransferWithAuthorization_Handler,
 		},
 		{
 			MethodName: "ReceiveWithAuthorization",

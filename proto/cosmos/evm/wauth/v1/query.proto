@@ -10,31 +10,24 @@ import "cosmos/evm/wauth/v1/wauth.proto";
 option go_package                      = "github.com/cosmos/evm/x/wauth/types";
 option (gogoproto.goproto_getters_all) = false;
 
-// Query defines the gRPC query service for the wauth module.
+// Query defines the wauth gRPC querier service.
 service Query {
-  // Params queries the module's current parameters.
+  // Params queries module parameters.
   rpc Params(QueryParamsRequest) returns (QueryParamsResponse) {
     option (google.api.http).get = "/cosmos/evm/wauth/v1/params";
   }
 
-  // NonceStatus checks whether a specific nonce for a given sender address has
-  // already been consumed. Clients and facilitators can poll this before
-  // deciding whether to submit or retry an authorization.
+  // NonceStatus returns whether a (from, nonce) pair was consumed.
   rpc NonceStatus(QueryNonceStatusRequest) returns (QueryNonceStatusResponse) {
     option (google.api.http).get = "/cosmos/evm/wauth/v1/nonce/{from}/{nonce}";
   }
 
-  // NonceRecords returns all consumed NonceRecords for a given sender address.
-  // Useful for wallets and explorers to display authorization history.
-  // Supports pagination to handle high-volume facilitator accounts.
+  // NonceRecords lists consumed NonceRecords for an address (paginated).
   rpc NonceRecords(QueryNonceRecordsRequest) returns (QueryNonceRecordsResponse) {
     option (google.api.http).get = "/cosmos/evm/wauth/v1/nonces/{from}";
   }
 
-  // ValidateAuthorization performs a stateless + stateful dry-run of an
-  // Authorization without executing the transfer. Returns the first error that
-  // would cause the corresponding Msg to be rejected. Useful for facilitators
-  // to pre-screen authorizations before batching them into a transaction.
+  // ValidateAuthorization dry-runs Msg validation without sending coins.
   rpc ValidateAuthorization(QueryValidateAuthorizationRequest) returns (QueryValidateAuthorizationResponse) {
     option (google.api.http) = {
       post: "/cosmos/evm/wauth/v1/validate"
@@ -43,41 +36,31 @@ service Query {
   }
 }
 
-// ─── Params ──────────────────────────────────────────────────────────────────
-
 message QueryParamsRequest {}
 
 message QueryParamsResponse {
   Params params = 1 [(gogoproto.nullable) = false];
 }
 
-// ─── NonceStatus ─────────────────────────────────────────────────────────────
-
 message QueryNonceStatusRequest {
-  // from is the bech32 sender address that signed the authorization.
+  // from is the authorizer bech32 address.
   string from = 1;
 
-  // nonce is the hex-encoded 32-byte nonce to check.
-  // Accepted formats: "0x…" or plain hex string.
+  // nonce is hex (with or without 0x prefix).
   string nonce = 2;
 }
 
 message QueryNonceStatusResponse {
-  // used is true if this nonce has already been consumed on-chain.
   bool used = 1;
 
-  // record is populated only when used == true.
+  // record is set when used is true.
   NonceRecord record = 2;
 }
 
-// ─── NonceRecords ─────────────────────────────────────────────────────────────
-
 message QueryNonceRecordsRequest {
-  // from is the bech32 sender address whose nonce history is requested.
   string from = 1;
 
-  // include_prunable controls whether records past their prune_after time are
-  // included in the response. Defaults to false (active records only).
+  // include_prunable includes rows past prune_after when true.
   bool include_prunable = 2;
 
   cosmos.base.query.v1beta1.PageRequest pagination = 3;
@@ -89,26 +72,19 @@ message QueryNonceRecordsResponse {
   cosmos.base.query.v1beta1.PageResponse pagination = 2;
 }
 
-// ─── ValidateAuthorization ───────────────────────────────────────────────────
-
 message QueryValidateAuthorizationRequest {
-  // authorization is the signed payload to validate.
   Authorization authorization = 1 [(gogoproto.nullable) = false];
 
-  // signature is the sender's secp256k1 signature over
-  // sha256(proto_encode(authorization)).
+  // signature is the authorizer's signature over the authorization digest.
   bytes signature = 2;
 }
 
 message QueryValidateAuthorizationResponse {
-  // valid is true if the authorization would be accepted at the current block.
   bool valid = 1;
 
-  // error is non-empty when valid == false, describing the rejection reason.
-  // Matches the error string that MsgTransferWithAuthorization would return.
+  // error is set when valid is false (same shape as Msg errors when possible).
   string error = 2;
 
-  // estimated_gas is a rough estimate of the gas the corresponding Msg would
-  // consume. Useful for facilitators building batched transactions.
+  // estimated_gas is a rough Msg gas hint for relayers.
   uint64 estimated_gas = 3;
 }

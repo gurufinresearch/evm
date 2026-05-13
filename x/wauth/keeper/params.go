@@ -6,9 +6,7 @@ import (
 	"github.com/cosmos/evm/x/wauth/types"
 )
 
-// GetParams retrieves the current module parameters from the KVStore.
-// Panics if the stored bytes cannot be unmarshalled — this indicates state
-// corruption and the node should halt rather than proceed with zero-value params.
+// GetParams loads params from KV or defaults if unset (MustUnmarshal on corrupt data).
 func (k Keeper) GetParams(ctx context.Context) types.Params {
 	store := k.store(ctx)
 	bz := store.Get(types.KeyPrefixParams)
@@ -20,9 +18,7 @@ func (k Keeper) GetParams(ctx context.Context) types.Params {
 	return params
 }
 
-// SetParams persists params to the KVStore.
-// Callers must call params.Validate() before SetParams — this function does
-// not re-validate.
+// SetParams writes params (caller must validate).
 func (k Keeper) SetParams(ctx context.Context, params types.Params) error {
 	bz, err := k.cdc.Marshal(&params)
 	if err != nil {

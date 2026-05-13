@@ -34,23 +34,19 @@ var (
 	_ appmodule.HasEndBlocker = AppModule{}
 )
 
-// ----------------------------------------------------------------------------
-// AppModuleBasic
-// ----------------------------------------------------------------------------
-
-// AppModuleBasic app module basics object
+// AppModuleBasic defines the basic application module for x/wauth.
 type AppModuleBasic struct{}
 
 func NewAppModuleBasic() AppModuleBasic {
 	return AppModuleBasic{}
 }
 
-// Name get module name
+// Name returns the module name.
 func (AppModuleBasic) Name() string {
 	return types.ModuleName
 }
 
-// Registers legacy amino codec
+// RegisterLegacyAminoCodec registers the module amino types.
 func (AppModuleBasic) RegisterLegacyAminoCodec(cdc *codec.LegacyAmino) {
 	types.RegisterLegacyAminoCodec(cdc)
 }
@@ -60,49 +56,48 @@ func (AppModuleBasic) ConsensusVersion() uint64 {
 	return ConsensusVersion
 }
 
-// RegisterInterfaces registers the module's interface types
+// RegisterInterfaces registers protobuf implementations for the module.
 func (a AppModuleBasic) RegisterInterfaces(reg cdctypes.InterfaceRegistry) {
 	types.RegisterInterfaces(reg)
 }
 
-// DefaultGenesis default genesis state
+// DefaultGenesis returns the default genesis state as JSON.
 func (AppModuleBasic) DefaultGenesis(cdc codec.JSONCodec) json.RawMessage {
 	gs := types.DefaultGenesisState()
 	return cdc.MustMarshalJSON(gs)
 }
 
-// ValidateGenesis module validate genesis
+// ValidateGenesis validates the genesis JSON.
 func (AppModuleBasic) ValidateGenesis(cdc codec.JSONCodec, config client.TxEncodingConfig, bz json.RawMessage) error {
 	var gs types.GenesisState
 	err := cdc.UnmarshalJSON(bz, &gs)
 	if err != nil {
 		return err
 	}
+	if err := gs.Validate(); err != nil {
+		return err
+	}
 	return nil
 }
 
-// RegisterGRPCGatewayRoutes registers the gRPC Gateway routes for precisebank module.
+// RegisterGRPCGatewayRoutes registers gRPC-gateway routes for this module.
 func (AppModuleBasic) RegisterGRPCGatewayRoutes(clientCtx client.Context, mux *runtime.ServeMux) {
 	if err := types.RegisterQueryHandlerClient(context.Background(), mux, types.NewQueryClient(clientCtx)); err != nil {
 		panic(err)
 	}
 }
 
-// GetTxCmd returns precisebank module's root tx command.
+// GetTxCmd returns the root tx command for x/wauth.
 func (a AppModuleBasic) GetTxCmd() *cobra.Command {
 	return cli.GetTxCmd()
 }
 
-// GetQueryCmd returns precisebank module's root query command.
+// GetQueryCmd returns the root query command for x/wauth.
 func (AppModuleBasic) GetQueryCmd() *cobra.Command {
 	return cli.GetQueryCmd()
 }
 
-// ----------------------------------------------------------------------------
-// AppModule
-// ----------------------------------------------------------------------------
-
-// AppModule implements the AppModule interface for precisebank module.
+// AppModule implements an application module for x/wauth.
 type AppModule struct {
 	AppModuleBasic
 
@@ -111,7 +106,7 @@ type AppModule struct {
 	bankKeeper    types.BankKeeper
 }
 
-// NewAppModule creates a new AppModule object
+// NewAppModule returns a new AppModule.
 func NewAppModule(
 	keeper keeper.Keeper,
 	bankKeeper types.BankKeeper,
@@ -125,37 +120,33 @@ func NewAppModule(
 	}
 }
 
-// Name returns precisebank module's name.
+// Name returns the module name.
 func (am AppModule) Name() string {
 	return am.AppModuleBasic.Name()
 }
 
-// RegisterServices registers a GRPC query service to respond to the
-// module-specific GRPC queries.
+// RegisterServices registers Msg and Query servers.
 func (am AppModule) RegisterServices(cfg module.Configurator) {
 	types.RegisterMsgServer(cfg.MsgServer(), keeper.NewMsgServer(am.keeper))
 	types.RegisterQueryServer(cfg.QueryServer(), keeper.NewQueryServer(am.keeper))
 }
 
-// EndBlock deletes NonceRecords whose prune_after is at or before block time
-// (see keeper.PruneExpiredNonces).
+// EndBlock prunes expired nonce records via keeper.PruneExpiredNonces.
 func (am AppModule) EndBlock(ctx context.Context) error {
 	_ = am.keeper.PruneExpiredNonces(ctx)
 	return nil
 }
 
-// InitGenesis performs precisebank module's genesis initialization It returns
-// no validator updates.
+// InitGenesis initializes module state from genesis; returns no validator updates.
 func (am AppModule) InitGenesis(ctx sdk.Context, cdc codec.JSONCodec, gs json.RawMessage) []abci.ValidatorUpdate {
 	var genState types.GenesisState
-	// Initialize global index to index in genesis state
 	cdc.MustUnmarshalJSON(gs, &genState)
 
 	InitGenesis(ctx, am.keeper, &genState)
 	return []abci.ValidatorUpdate{}
 }
 
-// ExportGenesis returns precisebank module's exported genesis state as raw JSON bytes.
+// ExportGenesis exports module state to JSON.
 func (am AppModule) ExportGenesis(ctx sdk.Context, cdc codec.JSONCodec) json.RawMessage {
 	gs := ExportGenesis(ctx, am.keeper)
 	return cdc.MustMarshalJSON(gs)

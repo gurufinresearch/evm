@@ -13,9 +13,7 @@ import (
 	"github.com/cosmos/evm/x/wauth/types"
 )
 
-// ── CmdQueryParams ────────────────────────────────────────────────────────────
-
-// CmdQueryParams queries the current module parameters.
+// CmdQueryParams returns the params query command.
 func CmdQueryParams() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "params",
@@ -41,14 +39,7 @@ func CmdQueryParams() *cobra.Command {
 	return cmd
 }
 
-// ── CmdQueryNonceStatus ───────────────────────────────────────────────────────
-
-// CmdQueryNonceStatus checks whether a (from, nonce) pair has been consumed.
-//
-// Arguments:
-//
-//	FROM   bech32 sender address
-//	NONCE  hex-encoded 32-byte nonce (64 hex chars, optionally 0x-prefixed)
+// CmdQueryNonceStatus returns the nonce-status query command.
 func CmdQueryNonceStatus() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "nonce-status [from] [nonce]",
@@ -71,7 +62,6 @@ NONCE is the hex-encoded 32-byte nonce (64 hex chars, optionally 0x-prefixed).`,
 			from := args[0]
 			nonceStr := args[1]
 
-			// Validate client-side before the round-trip.
 			if _, err := parseQueryNonce(nonceStr); err != nil {
 				return fmt.Errorf("invalid nonce argument %q: %w", nonceStr, err)
 			}
@@ -93,9 +83,7 @@ NONCE is the hex-encoded 32-byte nonce (64 hex chars, optionally 0x-prefixed).`,
 	return cmd
 }
 
-// ── CmdQueryNonceRecords ──────────────────────────────────────────────────────
-
-// CmdQueryNonceRecords lists all consumed NonceRecords for a sender address.
+// CmdQueryNonceRecords returns the nonce-records query command.
 func CmdQueryNonceRecords() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "nonce-records [from]",
@@ -146,22 +134,7 @@ Use --include-prunable to also show records past their prune window.`,
 	return cmd
 }
 
-// ── CmdQueryValidateAuthorization ─────────────────────────────────────────────
-
-// CmdQueryValidateAuthorization performs a stateless + stateful dry-run of an
-// Authorization without writing any state.
-//
-// Runs the same checks as MsgTransferWithAuthorization in order:
-//  1. Stateless field validation
-//  2. Time-bounds check against current block time
-//  3. Nonce uniqueness
-//  4. Param-dependent checks (chain ID, max window, denom allowlist)
-//  5. Signature verification
-//  6. Blocked-address check
-//  7. Spendable balance pre-screen
-//
-// Returns valid=true with an estimated gas figure on success, or
-// valid=false with a descriptive error string on any failure.
+// CmdQueryValidateAuthorization returns the validate query command.
 func CmdQueryValidateAuthorization() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "validate",
@@ -214,10 +187,7 @@ Provide the authorization via --auth-file (JSON) or the inline flags.`,
 	return cmd
 }
 
-// ── internal helper ───────────────────────────────────────────────────────────
-
-// parseQueryNonce decodes a hex nonce string (with or without 0x prefix) for
-// client-side validation before sending a query.
+// parseQueryNonce validates hex nonce input before RPC.
 func parseQueryNonce(s string) (types.Nonce, error) {
 	bz, err := hex.DecodeString(strings.TrimPrefix(s, "0x"))
 	if err != nil {

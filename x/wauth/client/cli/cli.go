@@ -20,6 +20,7 @@ func GetTxCmd() *cobra.Command {
 
 	cmd.AddCommand(
 		CmdTransferWithAuthorization(),
+		CmdMultiTransferWithAuthorization(),
 		CmdReceiveWithAuthorization(),
 		CmdCancelAuthorization(),
 		CmdUpdateParams(),

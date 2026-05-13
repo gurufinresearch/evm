@@ -165,7 +165,7 @@ write_mnemonics_yaml() {
 # ---------- Add funded account ----------
 add_genesis_funds() {
   local keyname="$1"
-  $DNOM genesis add-genesis-account "$keyname" 1000000000000000000000atest --keyring-backend "$KEYRING" --home "$CHAINDIR"
+  $DNOM genesis add-genesis-account "$keyname" 100000000000000000000000000000atest --keyring-backend "$KEYRING" --home "$CHAINDIR"
 }
 
 # Setup local node if overwrite is set to Yes, otherwise skip setup
@@ -193,7 +193,35 @@ if [[ $overwrite == "y" || $overwrite == "Y" ]]; then
 	# dev3 address 0x498B5AeC5D439b733dC2F58AB489783A23FB26dA | cosmos1fx944mzagwdhx0wz7k9tfztc8g3lkfk6rrgv6l
 	# dev3's private key: 0x8a36c69d940a92fcea94b36d0f2928c7a0ee19a90073eda769693298dfa9603b # gitleaks:allow
 
+# dev4 address 0xC42e9AFad0C2cC0f814C407888b70486B0352885 | cosmos1cshf47ksctxqlq2vgpug3dcys6cr22y9pwcsuf
+# dev4's private key: 6BF7209806D6E92F81135C1ED7AABC36DA7A40669743CA471F10441DBF798CBA # gitleaks:allow
 
+# dev5 address 0x217B88eE8E3E69003d55e2AcF6E63dF8E1720c01 | cosmos1y9ac3m5w8e5sq024u2k0de3alrshyrqptp723d
+# dev5's private key: 403B8E938D61691612ABCC64485B9AB9AE282317CA69E6D6FCFAF61C23ADCE42 # gitleaks:allow
+
+# dev6 address 0x1a398874DA061234E4FAB6eDefF46684Cd6dCDd0 | cosmos1rgucsax6qcfrfe86kmk7larxsnxkmnwsumfhgd
+# dev6's private key: 78C413C1F2433CFDF02EF086452112F4ECC3294F410004A1299133998F85014E # gitleaks:allow
+
+# dev7 address 0xFBa4f2a28536F8C79612Fe2b00e48Ce689624c03 | cosmos1lwj09g59xmuv09sjlc4speyvu6ykynqr4zj3h8
+# dev7's private key: 2ED5A0594AB9808841453C19E829C654D3A59EFF2AA9138A4FA0CCF9CFCF26B0 # gitleaks:allow
+
+# dev8 address 0xbce18601E5692498a202AFAfEE92F8E227cE4DB3 | cosmos1hnscvq09dyjf3gsz47h7ayhcugnuundnrthnmf
+# dev8's private key: A9314006A151A459F6D3071B9902488040C6491CE1914AA16E0E57B6BEBCFA46 # gitleaks:allow
+
+# dev9 address 0x7E752D821908205a002F289eDC4A22Ef3cD3927c | cosmos10e6jmqsepqs95qp09z0dcj3zau7d8ynupzteh0
+# dev9's private key: 3BD7FED3DEDBB56EC57C700C1F2BCD9CD91A2743E574A9B40BEEBEC3F4C02787 # gitleaks:allow
+
+# dev10 address 0x6b00d563A5F6bB4f3D2e7C7a66e28B8138658068 | cosmos1dvqd2ca976a570fw03axdc5tsyuxtqrgdm0hnr
+# dev10's private key: 2BED64691335DD23E25C61D221115831BA02E65196DC9EC7B1F7DC4D774D58A2 # gitleaks:allow
+
+# dev11 address 0x8944c271211746Ef07FBD3907170A33154bA4F90 | cosmos139zvyufpzarw7plm6wg8zu9rx92t5nus7nm3yu
+# dev11's private key: E1D3D8935367B8D81D68CE3A9ED6F711EC27331FE731B29E37AD4C0F88F2C0FA # gitleaks:allow
+
+# dev12 address 0xdc7486c66C8001e5ED664Fb0958bA0fE4a7bd4DC | cosmos1m36gd3nvsqq7tmtxf7cftzaqle98h4xupvrjy2
+# dev12's private key: 733A1206C7573D0B9E67F4AC0012DF3B68DE7948D4B78BEB602A093C9412C81A # gitleaks:allow
+
+# dev13 address 0x4de642B4B15CD8627c71A6754f887473D3c828D6 | cosmos1fhny9d93tnvxylr35e65lzr5w0fus2xkyscpa9
+# dev13's private key: 9CA811A9EA17C3B19292C33924D4638ED41D14B6937B70C583B11E2D357EAB3A # gitleaks:allow
 
 # adding key for dev0
 
@@ -240,6 +268,17 @@ if [[ $overwrite == "y" || $overwrite == "Y" ]]; then
     "maximum display century economy unlock van census kite error heart snow filter midnight usage egg venture cash kick motor survey drastic edge muffin visual" # dev1
     "will wear settle write dance topic tape sea glory hotel oppose rebel client problem era video gossip glide during yard balance cancel file rose" # dev2
     "doll midnight silk carpet brush boring pluck office gown inquiry duck chief aim exit gain never tennis crime fragile ship cloud surface exotic patch" # dev3
+  
+    "plate myself dose dad merry smoke tired canvas road nasty silent relax genre kangaroo arrest tower plate sponsor shoot alien resist sorry popular awkward"
+    "nose little limit antenna breeze quarter edit employ observe fog strong begin quick lamp organ today vapor purpose angry beef ancient reward figure quantum"
+    "left lock genius any lecture lamp there speak host level chronic answer collect service diary badge rack iron royal salon camp run sight myth"
+    "double angry traffic arch wool impose absurd quit auction manual neglect danger beauty pitch casino ivory absurd staff will can reward leader document roast"
+    "drift jar tumble stadium above return wage hole legend crane team dignity suspect seek seek impose oyster father album cream chimney burst limb drift"
+    "success blast paper anchor range achieve into pony version try obscure mom almost average retreat poet pattern save trap pledge skate fat twice merry"
+    "glory author stereo inherit excite daughter life image paddle eye noise soldier become scorpion secret bicycle increase welcome account mass fever switch join wood"
+    "allow express direct scissors live gasp snap pair enrich acid final defense silly father boring blanket angry trouble sense absorb infant head top primary"
+    "warrior lonely balance common post cousin verb express frozen describe degree laundry digital expose space frozen key raccoon defense figure orange warm mango arctic"
+    "garment walk response trap eye crowd job follow fan cry sword myth strategy fish voice double until armed off muscle verb chunk run bicycle"
   )
 
   provided_mnemonics=()
@@ -299,7 +338,7 @@ if [[ $overwrite == "y" || $overwrite == "Y" ]]; then
   sed -i.bak 's/"expedited_voting_period": "86400s"/"expedited_voting_period": "15s"/g' "$GENESIS"
 
   # fund validator (devs already funded in the loop)
-  $DNOM genesis add-genesis-account "$VAL_KEY" 100000000000000000000000000atest --keyring-backend "$KEYRING" --home "$CHAINDIR"
+  $DNOM genesis add-genesis-account "$VAL_KEY" 100000000000000000000000000000atest --keyring-backend "$KEYRING" --home "$CHAINDIR"
 
   # ---------- Config customizations ----------
   sed -i.bak 's/timeout_propose = "3s"/timeout_propose = "2s"/g' "$CONFIG_TOML"
@@ -380,6 +419,9 @@ if [[ $overwrite == "y" || $overwrite == "Y" ]]; then
     echo "pending mode is on, please wait for the first block committed."
   fi
 fi
+
+
+sed -i.bak 's/enabled-unsafe-cors = false/enabled-unsafe-cors = true/g' "$APP_TOML"
 
 # Start the node
 $DNOM start "$TRACE" \

@@ -9,9 +9,7 @@ const (
 	// ModuleName is the canonical name of the wauth module.
 	ModuleName = "wauth"
 
-	// StoreKey is the KVStore key for the module's state.
-	// Must differ from ModuleName: ibctransfertypes.StoreKey is "transfer", and the SDK
-	// rejects any other key that has "transfer" as a string prefix (see store/types.assertNoCommonPrefix).
+	// StoreKey is the module KV store key (not "transfer"; SDK forbids that prefix).
 	StoreKey = "xferauth"
 
 	// RouterKey is the message routing key.
@@ -21,25 +19,14 @@ const (
 	QuerierRoute = ModuleName
 )
 
-// KVStore key prefixes.
-//
-// Layout:
-//
-//	0x01 | addrLen (1 byte) | addr (addrLen bytes) | nonce (32 bytes)
-//	     → NonceRecord (primary key — used for Has/Set/Delete on submission)
-//
-//	0x02 | pruneAfterBE (8 bytes, big-endian unix seconds)
-//	     | addrLen (1 byte) | addr (addrLen bytes) | nonce (32 bytes)
-//	     → []byte{} (secondary index — used by EndBlocker range scan)
-//
-// Using a length-prefixed address (address.MustLengthPrefix) keeps the key
-// unambiguous for variable-length bech32 addresses without a separator byte
-// that could itself appear in an address.
+// KV key layout (length-prefixed addr via address.MustLengthPrefix):
+//   0x01 | 1B len | addr | 32B nonce  -> NonceRecord (primary)
+//   0x02 | 8B prune unix BE | 1B len | addr | 32B nonce -> empty (prune index)
 var (
 	// KeyPrefixNonce is the primary nonce store prefix.
 	KeyPrefixNonce = []byte{0x01}
 
-	// KeyPrefixNonceByPruneAfter is the secondary index prefix for EndBlocker pruning.
+	// KeyPrefixNonceByPruneAfter is the prune-time secondary index.
 	KeyPrefixNonceByPruneAfter = []byte{0x02}
 
 	// KeyPrefixParams is the prefix for module params.
@@ -69,12 +56,7 @@ func NonceByAddressPrefix(addr sdk.AccAddress) []byte {
 	return key
 }
 
-// NoncePruneKey returns the secondary index key for the EndBlocker pruner.
-//
-//	0x02 | pruneAfterBE (8 bytes) | len(addr) | addr | nonce
-//
-// Big-endian timestamp ensures lexicographic order == chronological order,
-// so a prefix iterator up to the current block time yields all prunable records.
+// NoncePruneKey is the prune index key: 0x02 | pruneAfter unix BE | addr | nonce.
 func NoncePruneKey(pruneAfterUnix int64, addr sdk.AccAddress, nonce Nonce) []byte {
 	addrBz := address.MustLengthPrefix(addr)
 	key := make([]byte, len(KeyPrefixNonceByPruneAfter)+8+len(addrBz)+NonceSize)
@@ -85,14 +67,9 @@ func NoncePruneKey(pruneAfterUnix int64, addr sdk.AccAddress, nonce Nonce) []byt
 	return key
 }
 
-// NoncePrunePrefix returns a prefix that iterates all prune-index entries
-// whose pruneAfter <= upToUnix (i.e. all records safe to delete).
-//
-// Because keys are big-endian-sorted by timestamp, a standard prefix iterator
-// from KeyPrefixNonceByPruneAfter up to NoncePruneUpperBound(upToUnix)
-// yields exactly the prunable set.
+// NoncePruneUpperBound returns the exclusive end key for pruning up to upToUnix.
 func NoncePruneUpperBound(upToUnix int64) []byte {
-	// upper bound is exclusive: pruneAfter == upToUnix+1 is the first key to keep.
+	// Exclusive: first kept key has pruneAfter == upToUnix+1.
 	key := make([]byte, len(KeyPrefixNonceByPruneAfter)+8)
 	copy(key, KeyPrefixNonceByPruneAfter)
 	putInt64BE(key[len(KeyPrefixNonceByPruneAfter):], upToUnix+1)

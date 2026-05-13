@@ -29,20 +29,13 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type QueryClient interface {
-	// Params queries the module's current parameters.
+	// Params queries module parameters.
 	Params(ctx context.Context, in *QueryParamsRequest, opts ...grpc.CallOption) (*QueryParamsResponse, error)
-	// NonceStatus checks whether a specific nonce for a given sender address has
-	// already been consumed. Clients and facilitators can poll this before
-	// deciding whether to submit or retry an authorization.
+	// NonceStatus returns whether a (from, nonce) pair was consumed.
 	NonceStatus(ctx context.Context, in *QueryNonceStatusRequest, opts ...grpc.CallOption) (*QueryNonceStatusResponse, error)
-	// NonceRecords returns all consumed NonceRecords for a given sender address.
-	// Useful for wallets and explorers to display authorization history.
-	// Supports pagination to handle high-volume facilitator accounts.
+	// NonceRecords lists consumed NonceRecords for an address (paginated).
 	NonceRecords(ctx context.Context, in *QueryNonceRecordsRequest, opts ...grpc.CallOption) (*QueryNonceRecordsResponse, error)
-	// ValidateAuthorization performs a stateless + stateful dry-run of an
-	// Authorization without executing the transfer. Returns the first error that
-	// would cause the corresponding Msg to be rejected. Useful for facilitators
-	// to pre-screen authorizations before batching them into a transaction.
+	// ValidateAuthorization dry-runs Msg validation without sending coins.
 	ValidateAuthorization(ctx context.Context, in *QueryValidateAuthorizationRequest, opts ...grpc.CallOption) (*QueryValidateAuthorizationResponse, error)
 }
 
@@ -94,20 +87,13 @@ func (c *queryClient) ValidateAuthorization(ctx context.Context, in *QueryValida
 // All implementations must embed UnimplementedQueryServer
 // for forward compatibility
 type QueryServer interface {
-	// Params queries the module's current parameters.
+	// Params queries module parameters.
 	Params(context.Context, *QueryParamsRequest) (*QueryParamsResponse, error)
-	// NonceStatus checks whether a specific nonce for a given sender address has
-	// already been consumed. Clients and facilitators can poll this before
-	// deciding whether to submit or retry an authorization.
+	// NonceStatus returns whether a (from, nonce) pair was consumed.
 	NonceStatus(context.Context, *QueryNonceStatusRequest) (*QueryNonceStatusResponse, error)
-	// NonceRecords returns all consumed NonceRecords for a given sender address.
-	// Useful for wallets and explorers to display authorization history.
-	// Supports pagination to handle high-volume facilitator accounts.
+	// NonceRecords lists consumed NonceRecords for an address (paginated).
 	NonceRecords(context.Context, *QueryNonceRecordsRequest) (*QueryNonceRecordsResponse, error)
-	// ValidateAuthorization performs a stateless + stateful dry-run of an
-	// Authorization without executing the transfer. Returns the first error that
-	// would cause the corresponding Msg to be rejected. Useful for facilitators
-	// to pre-screen authorizations before batching them into a transaction.
+	// ValidateAuthorization dry-runs Msg validation without sending coins.
 	ValidateAuthorization(context.Context, *QueryValidateAuthorizationRequest) (*QueryValidateAuthorizationResponse, error)
 	mustEmbedUnimplementedQueryServer()
 }

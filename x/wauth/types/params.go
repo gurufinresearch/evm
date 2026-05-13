@@ -9,12 +9,10 @@ import (
 
 // Default parameter values.
 const (
-	// DefaultMaxValidWindowSeconds caps how long a single authorization window
-	// can be. 3600 = 1 hour.
+	// DefaultMaxValidWindowSeconds is the default max (valid_before - valid_after), 1h.
 	DefaultMaxValidWindowSeconds = int64(3600)
 
-	// DefaultNoncePruneGracePeriodSeconds is added on top of valid_before when
-	// computing prune_after. Absorbs clock skew and mempool latency. 600 = 10 min.
+	// DefaultNoncePruneGracePeriodSeconds is added to valid_before for prune_after (10m).
 	DefaultNoncePruneGracePeriodSeconds = int64(600)
 )
 
@@ -36,12 +34,11 @@ func DefaultParams() Params {
 	return NewParams(
 		DefaultMaxValidWindowSeconds,
 		DefaultNoncePruneGracePeriodSeconds,
-		[]string{}, // empty = all denoms permitted
+		[]string{}, // empty allowlist means all denoms
 	)
 }
 
-// Validate checks all parameter invariants. Called during genesis and by the
-// params update handler before committing a governance proposal.
+// Validate checks params (genesis and MsgUpdateParams).
 func (p Params) Validate() error {
 	if err := validateMaxValidWindowSeconds(p.MaxValidWindowSeconds); err != nil {
 		return err
@@ -55,8 +52,7 @@ func (p Params) Validate() error {
 	return nil
 }
 
-// IsDenomAllowed returns true when the denom is permitted by params.
-// If EnabledDenoms is empty, all denoms are allowed.
+// IsDenomAllowed reports whether denom is allowed (empty EnabledDenoms allows all).
 func (p Params) IsDenomAllowed(denom string) bool {
 	if len(p.EnabledDenoms) == 0 {
 		return true
@@ -79,14 +75,11 @@ func (p Params) Equal(other Params) bool {
 		reflect.DeepEqual(p.EnabledDenoms, other.EnabledDenoms)
 }
 
-// ── individual field validators ──────────────────────────────────────────────
-
 func validateMaxValidWindowSeconds(v int64) error {
 	if v <= 0 {
 		return fmt.Errorf("max_valid_window_seconds must be positive, got %d", v)
 	}
-	// Sanity upper bound: 30 days. Operators can raise via governance but this
-	// prevents accidental "never expire" configurations.
+	// Hard cap 30d to catch misconfiguration.
 	if v > 86400*30 {
 		return fmt.Errorf(
 			"max_valid_window_seconds %d exceeds maximum allowed (30 days = %d)",

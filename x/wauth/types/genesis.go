@@ -5,10 +5,7 @@ import (
 	"time"
 )
 
-// ── NonceRecord.String() — required by goproto_stringer = false ──────────────
-
-// String satisfies the proto.Message interface for NonceRecord.
-// goproto_stringer = false in the proto file suppresses the generated version.
+// String implements proto Stringer for NonceRecord (gogoproto_stringer=false).
 func (r NonceRecord) String() string {
 	return fmt.Sprintf(
 		"NonceRecord{From:%s Nonce:%x ConsumedAt:%s PruneAfter:%s}",
@@ -18,8 +15,7 @@ func (r NonceRecord) String() string {
 	)
 }
 
-// ── Genesis constructors ────────────────────────────────────────────────────── Use DefaultGenesis for the
-// standard initial state when no prior nonces need to be restored.
+// NewGenesisState returns genesis state with the given params and records.
 func NewGenesisState(params Params, records []NonceRecord) *GenesisState {
 	return &GenesisState{
 		Params:       params,
@@ -27,24 +23,13 @@ func NewGenesisState(params Params, records []NonceRecord) *GenesisState {
 	}
 }
 
-// DefaultGenesis returns the genesis state used when the module is first
-// initialized without an explicit genesis file section.
+// DefaultGenesisState returns default genesis (params only, no nonce rows).
 func DefaultGenesisState() *GenesisState {
 	return NewGenesisState(DefaultParams(), []NonceRecord{})
 }
 
-// Validate checks all genesis state invariants.
-//
-// Rules enforced:
-//  1. Params are valid.
-//  2. Every NonceRecord has a valid address, a 32-byte nonce, and non-zero
-//     timestamps.
-//  3. No two NonceRecords share the same (from, nonce) pair.
-//  4. consumed_at <= prune_after for every record.
-//
-// Note: we do NOT filter out records whose prune_after is in the past relative
-// to any specific time — genesis validation is time-agnostic. The EndBlocker
-// will prune them on the first block after the chain starts.
+// Validate checks params, each nonce record, and (from,nonce) uniqueness.
+// Past prune_after is allowed; EndBlock will prune after start.
 func (gs GenesisState) Validate() error {
 	if err := gs.Params.Validate(); err != nil {
 		return fmt.Errorf("invalid params: %w", err)
@@ -75,7 +60,6 @@ func (gs GenesisState) Validate() error {
 	return nil
 }
 
-// validateNonceRecord checks a single NonceRecord for internal consistency.
 func validateNonceRecord(r NonceRecord) error {
 	if r.From == "" {
 		return fmt.Errorf("from address must not be empty")
