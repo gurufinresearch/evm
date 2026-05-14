@@ -113,20 +113,19 @@ func (s msgServer) MultiTransferWithAuthorization(
 	chainID := sdkCtx.ChainID()
 	blockTime := sdkCtx.BlockTime()
 
-	results := make([]types.SignedAuthorization, 0, len(req.Items))
+	results := make([]types.AuthorizationResult, 0, len(req.Items))
 	var successCount uint32
 
 	for idx := range req.Items {
 		item := req.Items[idx]
-		sigCopy := append([]byte(nil), item.Signature...)
 
-		out := types.SignedAuthorization{
-			Authorization: item.Authorization,
-			Signature:     sigCopy,
+		out := types.AuthorizationResult{
+			Authorization: item,
 			Success:       false,
 			Error:         "",
 		}
 
+		var nonce types.Nonce
 		err := func() error {
 			auth := item.Authorization
 			if err := auth.ValidateBasic(); err != nil {
@@ -136,10 +135,13 @@ func (s msgServer) MultiTransferWithAuthorization(
 				return errorsmod.Wrapf(auth.TimeBoundsError(blockTime), "item %d", idx)
 			}
 			fromAddr := auth.GetFromAddress()
-			nonce, err := types.NonceFromBytes(auth.Nonce)
+			n, err := types.NonceFromBytes(auth.Nonce)
 			if err != nil {
 				return errorsmod.Wrapf(types.ErrInvalidNonce, "item %d: %s", idx, err.Error())
 			}
+			// reuse the nonce outside the function
+			nonce = n
+
 			if s.HasNonce(ctx, fromAddr, nonce) {
 				return errorsmod.Wrapf(types.ErrNonceAlreadyUsed,
 					"item %d: nonce %s already consumed for sender %s",
@@ -176,6 +178,16 @@ func (s msgServer) MultiTransferWithAuthorization(
 
 		if err != nil {
 			out.Error = err.Error()
+			sdkCtx.EventManager().EmitEvent(sdk.NewEvent(
+				types.EventTypeAuthorizationFailed,
+				sdk.NewAttribute(types.AttributeKeyFrom, item.Authorization.From),
+				sdk.NewAttribute(types.AttributeKeyTo, item.Authorization.To),
+				sdk.NewAttribute(types.AttributeKeyNonce, nonce.String()),
+				sdk.NewAttribute(types.AttributeKeyCoins, item.Authorization.Coins.String()),
+				sdk.NewAttribute(types.AttributeKeyFacilitator, req.Facilitator),
+				sdk.NewAttribute(types.AttributeKeyValidBefore, item.Authorization.ValidBefore.UTC().Format("2006-01-02T15:04:05Z")),
+				sdk.NewAttribute(types.AttributeKeyError, err.Error()),
+			))
 		} else {
 			out.Success = true
 			successCount++

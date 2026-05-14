@@ -577,7 +577,7 @@ func (x *fastReflection_MsgMultiTransferWithAuthorization) ProtoMethods() *proto
 var _ protoreflect.List = (*_MsgMultiTransferWithAuthorizationResponse_2_list)(nil)
 
 type _MsgMultiTransferWithAuthorizationResponse_2_list struct {
-	list *[]*SignedAuthorization
+	list *[]*AuthorizationResult
 }
 
 func (x *_MsgMultiTransferWithAuthorizationResponse_2_list) Len() int {
@@ -593,18 +593,18 @@ func (x *_MsgMultiTransferWithAuthorizationResponse_2_list) Get(i int) protorefl
 
 func (x *_MsgMultiTransferWithAuthorizationResponse_2_list) Set(i int, value protoreflect.Value) {
 	valueUnwrapped := value.Message()
-	concreteValue := valueUnwrapped.Interface().(*SignedAuthorization)
+	concreteValue := valueUnwrapped.Interface().(*AuthorizationResult)
 	(*x.list)[i] = concreteValue
 }
 
 func (x *_MsgMultiTransferWithAuthorizationResponse_2_list) Append(value protoreflect.Value) {
 	valueUnwrapped := value.Message()
-	concreteValue := valueUnwrapped.Interface().(*SignedAuthorization)
+	concreteValue := valueUnwrapped.Interface().(*AuthorizationResult)
 	*x.list = append(*x.list, concreteValue)
 }
 
 func (x *_MsgMultiTransferWithAuthorizationResponse_2_list) AppendMutable() protoreflect.Value {
-	v := new(SignedAuthorization)
+	v := new(AuthorizationResult)
 	*x.list = append(*x.list, v)
 	return protoreflect.ValueOfMessage(v.ProtoReflect())
 }
@@ -617,7 +617,7 @@ func (x *_MsgMultiTransferWithAuthorizationResponse_2_list) Truncate(n int) {
 }
 
 func (x *_MsgMultiTransferWithAuthorizationResponse_2_list) NewElement() protoreflect.Value {
-	v := new(SignedAuthorization)
+	v := new(AuthorizationResult)
 	return protoreflect.ValueOfMessage(v.ProtoReflect())
 }
 
@@ -827,7 +827,7 @@ func (x *fastReflection_MsgMultiTransferWithAuthorizationResponse) Mutable(fd pr
 	switch fd.FullName() {
 	case "cosmos.evm.wauth.v1.MsgMultiTransferWithAuthorizationResponse.results":
 		if x.Results == nil {
-			x.Results = []*SignedAuthorization{}
+			x.Results = []*AuthorizationResult{}
 		}
 		value := &_MsgMultiTransferWithAuthorizationResponse_2_list{list: &x.Results}
 		return protoreflect.ValueOfList(value)
@@ -849,7 +849,7 @@ func (x *fastReflection_MsgMultiTransferWithAuthorizationResponse) NewField(fd p
 	case "cosmos.evm.wauth.v1.MsgMultiTransferWithAuthorizationResponse.success_count":
 		return protoreflect.ValueOfUint32(uint32(0))
 	case "cosmos.evm.wauth.v1.MsgMultiTransferWithAuthorizationResponse.results":
-		list := []*SignedAuthorization{}
+		list := []*AuthorizationResult{}
 		return protoreflect.ValueOfList(&_MsgMultiTransferWithAuthorizationResponse_2_list{list: &list})
 	default:
 		if fd.IsExtension() {
@@ -1076,7 +1076,7 @@ func (x *fastReflection_MsgMultiTransferWithAuthorizationResponse) ProtoMethods(
 				if postIndex > l {
 					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
 				}
-				x.Results = append(x.Results, &SignedAuthorization{})
+				x.Results = append(x.Results, &AuthorizationResult{})
 				if err := options.Unmarshal(dAtA[iNdEx:postIndex], x.Results[len(x.Results)-1]); err != nil {
 					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, err
 				}
@@ -5173,7 +5173,7 @@ type MsgMultiTransferWithAuthorizationResponse struct {
 	// success_count is how many items completed transfer and nonce consumption.
 	SuccessCount uint32 `protobuf:"varint,1,opt,name=success_count,json=successCount,proto3" json:"success_count,omitempty"`
 	// results echoes each input item with success and error set per item.
-	Results []*SignedAuthorization `protobuf:"bytes,2,rep,name=results,proto3" json:"results,omitempty"`
+	Results []*AuthorizationResult `protobuf:"bytes,2,rep,name=results,proto3" json:"results,omitempty"`
 }
 
 func (x *MsgMultiTransferWithAuthorizationResponse) Reset() {
@@ -5203,7 +5203,7 @@ func (x *MsgMultiTransferWithAuthorizationResponse) GetSuccessCount() uint32 {
 	return 0
 }
 
-func (x *MsgMultiTransferWithAuthorizationResponse) GetResults() []*SignedAuthorization {
+func (x *MsgMultiTransferWithAuthorizationResponse) GetResults() []*AuthorizationResult {
 	if x != nil {
 		return x.Results
 	}
@@ -5611,8 +5611,8 @@ var file_cosmos_evm_wauth_v1_tx_proto_rawDesc = []byte{
 	0x0d, 0x52, 0x0c, 0x73, 0x75, 0x63, 0x63, 0x65, 0x73, 0x73, 0x43, 0x6f, 0x75, 0x6e, 0x74, 0x12,
 	0x48, 0x0a, 0x07, 0x72, 0x65, 0x73, 0x75, 0x6c, 0x74, 0x73, 0x18, 0x02, 0x20, 0x03, 0x28, 0x0b,
 	0x32, 0x28, 0x2e, 0x63, 0x6f, 0x73, 0x6d, 0x6f, 0x73, 0x2e, 0x65, 0x76, 0x6d, 0x2e, 0x77, 0x61,
-	0x75, 0x74, 0x68, 0x2e, 0x76, 0x31, 0x2e, 0x53, 0x69, 0x67, 0x6e, 0x65, 0x64, 0x41, 0x75, 0x74,
-	0x68, 0x6f, 0x72, 0x69, 0x7a, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x42, 0x04, 0xc8, 0xde, 0x1f, 0x00,
+	0x75, 0x74, 0x68, 0x2e, 0x76, 0x31, 0x2e, 0x41, 0x75, 0x74, 0x68, 0x6f, 0x72, 0x69, 0x7a, 0x61,
+	0x74, 0x69, 0x6f, 0x6e, 0x52, 0x65, 0x73, 0x75, 0x6c, 0x74, 0x42, 0x04, 0xc8, 0xde, 0x1f, 0x00,
 	0x52, 0x07, 0x72, 0x65, 0x73, 0x75, 0x6c, 0x74, 0x73, 0x22, 0x86, 0x02, 0x0a, 0x1c, 0x4d, 0x73,
 	0x67, 0x54, 0x72, 0x61, 0x6e, 0x73, 0x66, 0x65, 0x72, 0x57, 0x69, 0x74, 0x68, 0x41, 0x75, 0x74,
 	0x68, 0x6f, 0x72, 0x69, 0x7a, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x12, 0x3a, 0x0a, 0x0b, 0x66, 0x61,
@@ -5768,15 +5768,16 @@ var file_cosmos_evm_wauth_v1_tx_proto_goTypes = []interface{}{
 	(*MsgUpdateParams)(nil),                           // 8: cosmos.evm.wauth.v1.MsgUpdateParams
 	(*MsgUpdateParamsResponse)(nil),                   // 9: cosmos.evm.wauth.v1.MsgUpdateParamsResponse
 	(*SignedAuthorization)(nil),                       // 10: cosmos.evm.wauth.v1.SignedAuthorization
-	(*Authorization)(nil),                             // 11: cosmos.evm.wauth.v1.Authorization
-	(*Params)(nil),                                    // 12: cosmos.evm.wauth.v1.Params
+	(*AuthorizationResult)(nil),                       // 11: cosmos.evm.wauth.v1.AuthorizationResult
+	(*Authorization)(nil),                             // 12: cosmos.evm.wauth.v1.Authorization
+	(*Params)(nil),                                    // 13: cosmos.evm.wauth.v1.Params
 }
 var file_cosmos_evm_wauth_v1_tx_proto_depIdxs = []int32{
 	10, // 0: cosmos.evm.wauth.v1.MsgMultiTransferWithAuthorization.items:type_name -> cosmos.evm.wauth.v1.SignedAuthorization
-	10, // 1: cosmos.evm.wauth.v1.MsgMultiTransferWithAuthorizationResponse.results:type_name -> cosmos.evm.wauth.v1.SignedAuthorization
-	11, // 2: cosmos.evm.wauth.v1.MsgTransferWithAuthorization.authorization:type_name -> cosmos.evm.wauth.v1.Authorization
-	11, // 3: cosmos.evm.wauth.v1.MsgReceiveWithAuthorization.authorization:type_name -> cosmos.evm.wauth.v1.Authorization
-	12, // 4: cosmos.evm.wauth.v1.MsgUpdateParams.params:type_name -> cosmos.evm.wauth.v1.Params
+	11, // 1: cosmos.evm.wauth.v1.MsgMultiTransferWithAuthorizationResponse.results:type_name -> cosmos.evm.wauth.v1.AuthorizationResult
+	12, // 2: cosmos.evm.wauth.v1.MsgTransferWithAuthorization.authorization:type_name -> cosmos.evm.wauth.v1.Authorization
+	12, // 3: cosmos.evm.wauth.v1.MsgReceiveWithAuthorization.authorization:type_name -> cosmos.evm.wauth.v1.Authorization
+	13, // 4: cosmos.evm.wauth.v1.MsgUpdateParams.params:type_name -> cosmos.evm.wauth.v1.Params
 	2,  // 5: cosmos.evm.wauth.v1.Msg.TransferWithAuthorization:input_type -> cosmos.evm.wauth.v1.MsgTransferWithAuthorization
 	0,  // 6: cosmos.evm.wauth.v1.Msg.MultiTransferWithAuthorization:input_type -> cosmos.evm.wauth.v1.MsgMultiTransferWithAuthorization
 	4,  // 7: cosmos.evm.wauth.v1.Msg.ReceiveWithAuthorization:input_type -> cosmos.evm.wauth.v1.MsgReceiveWithAuthorization

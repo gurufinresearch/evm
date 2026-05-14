@@ -69,12 +69,17 @@ message SignedAuthorization {
 
   // signature is compact secp256k1 (64 bytes, or 65 with recovery id).
   bytes signature = 2;
+}
 
-  // success is set in MsgMultiTransferWithAuthorizationResponse.results only.
-  bool success = 3;
+// AuthorizationResult pairs each SignedAuthorization with its execution result.
+message AuthorizationResult {
+  SignedAuthorization authorization = 1 [(gogoproto.nullable) = false];
 
-  // error is set in MsgMultiTransferWithAuthorizationResponse.results when success is false.
-  string error = 4;
+  // success is set to define the status of Authorization execution.
+  bool success = 2;
+
+  // error is set when success is false.
+  string error = 3;
 }
 
 // NonceRecord records a consumed nonce for replay protection and pruning.
